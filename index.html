@@ -325,6 +325,9 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <!-- HITUNG -->
     <section id="v-hit" class="view" hidden></section>
 
+    <!-- BANTUAN -->
+    <section id="v-ban" class="view" hidden></section>
+
     <!-- STOK RECOUNT -->
     <section id="v-rcs" class="view" hidden>
       <div class="panel"><h2 style="font-size:24px">Stok Recount</h2><div class="small muted">Upload stok terbaru khusus untuk Recount. Menu Recount memakai qty dari sini sebagai stok sistem, bukan dari Database Stock. Part yang hitungan pertamanya sama dengan stok ini otomatis hilang dari Recount dan langsung masuk Sesuai. Stok ini hanya dipakai untuk part yang sudah dihitung dan hitungan pertamanya selisih dari stok awal (yang memang masuk Recount). Part yang sudah Sesuai dengan stok awal atau belum dihitung tidak diubah. Data ini hanya berlaku untuk opname yang sedang berjalan.</div></div>
@@ -366,6 +369,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <button class="tab" data-t="sto" data-admin><svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>MENU STO MOVE</button>
     <button class="tab" data-t="lok" data-admin><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><path d="M9 10h6M12 7v6"/></svg>MENU STO LOKASI</button>
     <button class="tab" data-t="hit"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3M8 12l3 3 5-6"/></svg>Hitung</button>
+    <button class="tab" data-t="ban"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M18 8v6M15 11h6"/></svg>Bantuan</button>
     <button class="tab" data-t="rcs" data-admin><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Stok Recount</button>
     <button class="tab" data-t="rec"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg>Recount</button>
     <button class="tab" data-t="rru"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4M9 12h6M12 9v6"/></svg>Recount Ulang</button>
@@ -397,7 +401,9 @@ const pnLink=p=>'<a class="pn" href="'+esc(gimg(p))+'" target="_blank" rel="noop
 const fmtTime=t=>{try{return new Date(t).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}};
 const tick=()=>new Promise(r=>setTimeout(r,30));
 function parseQty(v){
-  const s=String(v==null?'':v).trim().replace(/\s/g,'');
+  if(typeof v==='number')return isFinite(v)?Math.round(v*1000)/1000:null;
+  let s=String(v==null?'':v).trim().replace(/\s/g,'');
+  if(/^\d[\d.,]*-$/.test(s))s='-'+s.slice(0,-1); /* format minus SAP: 5- */
   if(!s)return null;
   let n;
   if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))n=Number(s.replace(/\./g,'').replace(',','.'));
@@ -542,7 +548,7 @@ async function saveMv(add){
   await MV.save(out);
 }
 /* ---------- state ---------- */
-const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map()};
+const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map()};
 const got={users:false,meta:false,master:false,locs:false,hist:false};
 let sid=null,unCounts=null,unRec=null,unSc=null,unRcs=null,unRasg=null,unRn=null,unRr=null,unRok=null,M={byKey:new Map(),byPart:new Map()};
 let me=null,tab='db',canWrite=null,booted=false;
@@ -551,7 +557,7 @@ const isAdmin=()=>me&&D.users.get(me)&&D.users.get(me).role==='admin';
 const userName=()=>{const u=me&&D.users.get(me);return u?(u.name||me):'';};
 
 /* ---------- lokasi, PIC, dan pembagian tugas ---------- */
-const whoF={hit:'all',rec:'all',rru:'all'};
+const whoF={hit:'all',rec:'all',rru:'all',ban:'all'};
 let _bn=null,_bnU=null;
 const nameIdx=()=>{if(_bnU!==D.users){_bnU=D.users;_bn=new Map();D.users.forEach((v,k)=>{const n=norm(v.name||'');if(n&&!_bn.has(n))_bn.set(n,k);});}return _bn;};
 /* PIC di lokasi boleh username atau nama lengkap, akunnya boleh belum ada: begitu akun dengan username atau nama itu ada, otomatis terhubung */
@@ -566,8 +572,8 @@ const DEPOT_WH=['H5A','H5B'];
 const isDepot=w=>DEPOT_WH.indexOf(norm(w))>=0;
 const own=x=>(x.w&&isDepot(x.w)&&picOf(x.w))||picOf(x.l)||((x.a&&D.users.has(x.a))?x.a:'');
 const hasOwner=x=>!!own(x);
-/* Recount: depo H5A dan H5B otomatis ke PIC-nya; selain itu (H50) dipilih manual admin lewat Tugaskan recount */
-const recOwner=(k,x)=>isDepot(x.w)?own(x):(D.rasg.get(k)?resolvePic(D.rasg.get(k)):'');
+/* Recount: depo H5A dan H5B otomatis ke PIC-nya; selain itu (H50) dipilih manual admin lewat Tugaskan recount; lokasi H50 hasil tarikan yang belum ditugaskan ikut PIC lokasi */
+const recOwner=(k,x)=>isDepot(x.w)?own(x):(D.rasg.get(k)?resolvePic(D.rasg.get(k)):(rcPull().set.has(k)?own(x):''));
 let _rrA=null,_rrB=null,_rrI=null;
 function rrIdx(){
   if(_rrA!==D.rr||_rrB!==D.recounts){
@@ -720,7 +726,7 @@ function pullTag(k){
   return '<div class="meta"><span class="badge rc">Ditarik</span><span>part ini selisih di lokasi '+esc(f.slice(0,3).join(', '))+(f.length>3?' +'+(f.length-3)+' lagi':'')+'</span></div>';
 }
 /* satu baris laporan per part. Hitung akhir = recount bila ada, kalau tidak hitungan pertama. Selisih = hitung akhir - stok sistem */
-function buildReport(inc){
+function buildReport(inc,all){
   const rows=[];const seen=new Set();
   const mk=(key,p,d,sys0)=>{
     const c=D.counts.get(key),hs=rrIdx().get(key)||[],rc=hs.length?hs[hs.length-1]:null,rs=rcsFor(key,sys0),sys=rs?rs.q:sys0;
@@ -735,7 +741,7 @@ function buildReport(inc){
     }
     return r;
   };
-  for(const it of MS.list){const k=ik(it);seen.add(k);if(!inScope(k)&&!D.recounts.has(k)&&!(inc&&rcPull().set.has(k)))continue;rows.push(mk(k,it.p,it.d,it.q));}
+  for(const it of MS.list){const k=ik(it);seen.add(k);const out=!inScope(k)&&!D.recounts.has(k)&&!(inc&&rcPull().set.has(k));if(out&&!all)continue;const r=mk(k,it.p,it.d,it.q);r.out=out;rows.push(r);}
   D.counts.forEach((c,k)=>{if(!seen.has(k))rows.push(mk(k,c.p,'(tidak ada di database)',0));});
   return rows;
 }
@@ -811,7 +817,7 @@ function enter(){
 function go(t){
   tab=t;
   $$('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t?'page':'false'));
-  ['db','loc','mvl','sto','lok','his','hit','rcs','rec','rru','rep'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
+  ['db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
   renderActive();window.scrollTo(0,0);
 }
 $$('.tab').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
@@ -820,7 +826,7 @@ function scheduleRender(){if(rq)return;rq=requestAnimationFrame(()=>{rq=null;if(
 function renderActive(){
   $('#userBtn').textContent=userName();
   $$('.tab[data-admin]').forEach(b=>{b.hidden=!isAdmin();});$('#locBtn').hidden=!isAdmin();$('#asgBtn').hidden=!isAdmin();$('#scopeBtn').hidden=!isAdmin();scopeBanner();['dbWipe','mvBtn','hitWipe','recWipe','repWipe','recAsg','recPullBtn','rcsWipe'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=!isAdmin();});const xl=document.querySelector('label[for=xlsIn]');if(xl)xl.hidden=!isAdmin();
-  ({db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
+  ({db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
 }
 
 /* ---------- DATABASE ---------- */
@@ -898,6 +904,12 @@ function partSheet(key){
 
 /* impor Excel database */
 let imp=null;
+/* tebak kolom qty: Unrestricted dulu, lalu judul qty/stok yang bukan kategori, tipe, satuan, atau pick */
+function qtyCol(head,fb){
+  const no=/categor|kategori|type|tipe|jenis|pick|unit|uom|satuan|status|date|tanggal|bin|lokasi|location/i;
+  for(const re of [/unrestricted/i,/qty|quantity|jumlah/i,/stok|stock/i]){const i=head.findIndex(x=>re.test(x)&&!no.test(x));if(i>=0)return i;}
+  return fb;
+}
 function sheetToRows(buf){
   const wb=XLSX.read(buf,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];
   return XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
@@ -910,7 +922,7 @@ $('#xlsIn').addEventListener('change',async e=>{
     let h=rows.findIndex(r=>r.filter(c=>String(c).trim()!=='').length>=2);if(h<0)h=0;
     const head=(rows[h]||[]).map((c,i)=>String(c).trim()||('Kolom '+(i+1)));
     const find=(re,fb)=>{const i=head.findIndex(x=>re.test(x));return i>=0?i:fb;};
-    imp={name:f.name,head:head,data:rows.slice(h+1),pn:find(/part\s*(no|num|number)|material(?!\s*desc)|^pn$|kode|item\s*(no|code)/i,0),ds:find(/desc|deskripsi|nama|name|uraian/i,head.length>1?1:0),q:find(/qty|quantity|stok|stock|jumlah|unrestricted/i,head.length>2?2:0),lc:find(/lokasi|location|gudang|warehouse|posisi|^loc|^bin$|stor\.?\s*bin|storage\s*bin|rak/i,-1),wh:-1};
+    imp={name:f.name,head:head,data:rows.slice(h+1),pn:find(/part\s*(no|num|number)|material(?!\s*desc)|^pn$|kode|item\s*(no|code)/i,0),ds:find(/desc|deskripsi|nama|name|uraian/i,head.length>1?1:0),q:qtyCol(head,head.length>2?2:0),lc:find(/lokasi|location|gudang|warehouse|posisi|^loc|^bin$|stor\.?\s*bin|storage\s*bin|rak/i,-1),wh:-1};
     {const hd=imp.head,bi=(()=>{let b=-1,bs=0;hd.forEach((_,i)=>{let sc=0;rows.slice(h+1,h+400).forEach(r=>{if(/^H5[0AB]$/i.test(norm(r[i])))sc++;});if(sc>bs){bs=sc;b=i;}});return b;})();imp.wh=bi>=0?bi:hd.findIndex(x=>/^wh|whn|warehouse|wh\s*no/i.test(x));if(imp.lc===imp.wh)imp.lc=hd.findIndex(x=>/lokasi|location|^loc|^bin$|stor\.?\s*bin|storage\s*bin|rak/i.test(x));}
     renderImport();
   }catch(err){console.error(err);toast('File tidak bisa dibaca. Pakai .xlsx, .xls, atau .csv.');}
@@ -943,14 +955,15 @@ async function applyImport(){
   const am=isAdmin()?((document.querySelector('input[name=iAs]:checked')||{}).value||'keep'):'keep';
   const who=am==='one'?$('#iWho').value:'';
   if(am==='one'&&!who){toast('Pilih orang yang akan menghitung.');return;}
-  const incoming=new Map();let skipped=0;
+  const incoming=new Map();let skipped=0,badQ=0;const badEx=[];
   imp.data.forEach(r=>{
     const p=String(r[ip]==null?'':r[ip]).trim();if(!p){skipped++;return;}
-    const q=parseQty(r[iq])||0,d=String(r[id]==null?'':r[id]).trim(),l=il>=0?String(r[il]==null?'':r[il]).trim():'',w=iwh>=0?norm(r[iwh]):'',k=rk(p,l,w);
+    const qr=parseQty(r[iq]);if(qr===null&&String(r[iq]==null?'':r[iq]).trim()!==''){badQ++;if(badEx.length<3)badEx.push(p+' = '+String(r[iq]));}
+    const q=qr||0,d=String(r[id]==null?'':r[id]).trim(),l=il>=0?String(r[il]==null?'':r[il]).trim():'',w=iwh>=0?norm(r[iwh]):'',k=rk(p,l,w);
     const ex=incoming.get(k);if(ex){ex.q=round(ex.q+q);if(!ex.d)ex.d=d;if(!ex.l)ex.l=l;}else incoming.set(k,{p:p,d:d,q:q,l:l,w:w});
   });
   if(!incoming.size){toast('Tidak ada baris dengan part number.');return;}
-  if(mode==='replace'&&!await ask('Ganti <b>seluruh</b> isi database dengan '+fmt(incoming.size)+' part dari file ini?','Ganti semua',true))return;
+  if(mode==='replace'&&!await ask('Ganti <b>seluruh</b> isi database dengan '+fmt(incoming.size)+' part dari file ini?'+(badQ?'<br><br><b>Perhatian:</b> '+fmt(badQ)+' baris qty-nya tidak terbaca dan akan dianggap 0 (contoh: '+badEx.map(esc).join(', ')+').':''),'Ganti semua',true))return;
   let list;
   if(mode==='replace')list=Array.from(incoming.entries()).map(([k,v])=>{const ex=M.byKey.get(k);const l=v.l||(ex?ex.l||'':'');return {p:v.p,d:v.d,q:v.q,l:l,a:asg(am,who,l,ex),w:v.w||''};});
   else{
@@ -1149,7 +1162,7 @@ $('#v-rru').innerHTML=counterHTML('rru','Progres recount ulang','Scan lokasi ata
   +'<label class="f">Ronde<select id="rruRound"></select></label>'
   +'<div class="seg" id="rruSeg" role="group" aria-label="Daftar recount ulang"><button type="button" data-m="pending" aria-pressed="true">Perlu recount ulang</button><button type="button" data-m="done" aria-pressed="false">Sudah recount ulang</button></div>');
 $('#v-rec').innerHTML=counterHTML('rec','Progres recount','Scan lokasi atau part number',
-  '<div class="note small">Per lokasi: pilih lokasi, lalu isi qty hasil recount tiap part dan Submit. Daftar ini hanya berisi part yang hitungan pertamanya selisih dari stok recount (bila belum ada, dari stok sistem). Part yang sudah sama dengan stok recount otomatis tidak masuk sini dan langsung Sesuai. Hasil recount menggantikan hitungan pertama di Report. Bila Metode tarik lokasi lain aktif, lokasi lain dari part yang selisih (WH sama) juga masuk di sini dengan tanda Ditarik. Admin bisa mengatur persentase part yang di-recount.</div><div id="recInfo" class="note small" hidden></div><button id="recAsg" class="btn block" type="button" hidden>Tugaskan recount H50</button><button id="recPullBtn" class="btn block" type="button" hidden>Metode tarik lokasi lain &amp; persentase</button>'
+  '<div class="note small">Per lokasi: pilih lokasi, lalu isi qty hasil recount tiap part dan Submit. Daftar ini hanya berisi part yang hitungan pertamanya selisih dari stok recount (bila belum ada, dari stok sistem). Part yang sudah sama dengan stok recount otomatis tidak masuk sini dan langsung Sesuai. Hasil recount menggantikan hitungan pertama di Report. Bila Metode tarik lokasi lain aktif, lokasi lain dari part yang selisih (WH sama) juga masuk di sini dengan tanda Ditarik. Admin bisa mengatur persentase part yang di-recount. Lokasi H50 hasil tarikan otomatis masuk ke PIC lokasinya, kecuali admin menugaskan orang lain.</div><div id="recInfo" class="note small" hidden></div><button id="recAsg" class="btn block" type="button" hidden>Tugaskan recount H50</button><button id="recPullBtn" class="btn block" type="button" hidden>Metode tarik lokasi lain &amp; persentase</button>'
   +'<div class="seg" id="recSeg" role="group" aria-label="Daftar recount"><button type="button" data-m="pending" aria-pressed="true">Perlu recount</button><button type="button" data-m="done" aria-pressed="false">Sudah recount</button></div>');
 
 /* ---------- Hitung per LOKASI: pilih lokasi, semua part di lokasi itu muncul, submit per part, yang sudah submit hilang dari list ---------- */
@@ -1194,7 +1207,7 @@ function LocCounter(p,C){
         const rs=rowsOf(o),n=rs.length;
         const pv=rs.slice(0,3).map(x=>esc(x.p)).join(', ')+(n>3?' +'+(n-3)+' lagi':'');
         return '<button class="row tap" type="button" data-loc="'+esc(o.gk)+'"'+(openG===o.gk?' style="border-color:var(--accent)"':'')+'><div class="rm"><div style="font-size:19px;font-weight:700" class="mono">'+esc(o.l||'(tanpa lokasi)')+'</div>'
-          +'<div class="meta">'+(o.w?'<span>WH '+esc(o.w)+'</span>':'')+'<span>'+fmt(n)+' part '+(mode==='done'?C.dw:C.pw)+'</span><span>dari '+fmt(o.items.length)+' part</span></div>'
+          +'<div class="meta">'+(o.w?'<span>WH '+esc(o.w)+'</span>':'')+'<span>'+fmt(n)+' part '+(mode==='done'?C.dw:C.pw)+'</span><span>dari '+fmt(o.items.length)+' part</span>'+(C.groupInfo?C.groupInfo(o):'')+'</div>'
           +'<div class="ds" style="margin-top:4px">'+pv+'</div></div><span class="btn sm">'+(mode==='done'?'Lihat':C.act)+'</span></button>';
       }).join('')+(arr.length>show.length?'<button class="btn block" type="button" id="'+p+'More">Tampilkan lebih banyak</button>':'');
     }
@@ -1227,6 +1240,7 @@ function LocCounter(p,C){
   async function save(it,qv){
     const q=parseQty(qv);
     if(q===null||q<0){toast('Isi qty hasil hitung dengan angka.');return false;}
+    const g=C.guard?C.guard(it):'';if(g){toast(g);return false;}
     const prev=C.map().get(it.key);
     return await safe(()=>store.set(C.col(),C.docId?C.docId(it):it.key,Object.assign({p:it.p,l:it.l||'',w:it.w||'',q:q,by:userName(),at:Date.now(),n:prev?(prev.n||1)+1:1},C.extra?C.extra(it):{})));
   }
@@ -1281,7 +1295,7 @@ function LocCounter(p,C){
     const part=G.arr.filter(o=>norm(o.l).includes(q)||o.items.some(x=>norm(x.p).includes(q)));
     if(part.length===1){const o=part[0];const xs=o.items.filter(x=>norm(x.p).includes(q));if(xs.length===1&&!norm(o.l).includes(q)){E('Scan').value='';mode=xs[0].rec?'done':'pending';open(o.gk,xs[0].key);return;}}
     if(part.length){toast(fmt(part.length)+' lokasi cocok. Pilih dari daftar.');render();return;}
-    if(!C.allowNew){toast('Part ini tidak ada di daftar yang perlu recount.');return;}
+    if(!C.allowNew){toast(C.noMsg||'Part ini tidak ada di daftar yang perlu recount.');return;}
     const fm=foreignMsg(keyOf(q));if(fm){toast(fm);return;}
     newItem={key:keyOf(v),p:String(v).trim(),d:'',l:'',w:''};E('Scan').value='';mode='pending';open('__new');
   }
@@ -1305,6 +1319,45 @@ function LocCounter(p,C){
   return {render:render};
 }
 const hitC=LocCounter('hit');
+
+/* ---------- BANTUAN: part tugas orang lain (atau belum punya PIC) yang belum dihitung; siapa saja boleh bantu hitung ---------- */
+const banOwner=k=>{const it=M.byKey.get(k);return it?own(it):'';};
+/* semua part dalam STO yang bukan tugas saya */
+function banOthers(){const m=new Map();M.byKey.forEach((v,k)=>{if(inScope(k)&&own(v)!==me)m.set(k,v);});return m;}
+$('#v-ban').innerHTML=counterHTML('ban','Progres bantuan','Scan lokasi atau part number',
+  '<div class="note small">Daftar part tugas user lain (atau yang belum punya PIC) yang belum dihitung. Pilih lokasi, hitung, lalu Submit. Hasilnya tercatat atas namamu. Tab Sudah saya bantu berisi hitunganmu dan masih bisa diubah.</div><div id="banInfo" class="panel" hidden></div>'
+  +'<div class="seg" id="banSeg" role="group" aria-label="Daftar bantuan"><button type="button" data-m="pending" aria-pressed="true">Belum dihitung</button><button type="button" data-m="done" aria-pressed="false">Sudah saya bantu</button></div>');
+function renderBanInfo(){
+  const wrap=$('#banWhoWrap'),s=$('#banWho'),left=new Map();
+  banOthers().forEach((v,k)=>{if(D.counts.has(k))return;const o=own(v)||'__none';left.set(o,(left.get(o)||0)+1);});
+  const nm=o=>o==='__none'?'Belum ada PIC':uName(o);
+  const arr=Array.from(left.entries()).sort((a,b)=>b[1]-a[1]);
+  const keep=whoF.ban!=='all'&&!left.has(whoF.ban)?[[whoF.ban,0]]:[];
+  const opts=[['all','Semua user']].concat(arr.concat(keep).map(x=>[x[0],nm(x[0])+' (sisa '+fmt(x[1])+')'])),sig=JSON.stringify(opts);
+  wrap.hidden=false;wrap.firstChild.textContent='Bantu siapa';
+  if(s.dataset.sig!==sig){s.innerHTML=opts.map(o=>'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>').join('');s.dataset.sig=sig;}
+  s.value=whoF.ban;
+  const e=$('#banInfo');e.hidden=!arr.length;
+  e.innerHTML='<b>Sisa belum dihitung per user</b>'+arr.map(x=>'<div style="display:flex;justify-content:space-between;gap:10px"><span>'+esc(nm(x[0]))+'</span><span class="mono">'+fmt(x[1])+' part</span></div>').join('');
+}
+const banC=LocCounter('ban',{
+  scope:()=>{
+    const m=new Map(),f=whoF.ban;
+    banOthers().forEach((v,k)=>{
+      const c=D.counts.get(k);if(c&&c.by!==userName())return;
+      if(f!=='all'&&(own(v)||'__none')!==f)return;
+      m.set(k,v);
+    });
+    return m;
+  },
+  allowNew:false,noMsg:'Part ini tidak ada di daftar bantuan (sudah dihitung, tugasmu sendiri, atau di luar STO).',
+  guard:it=>{const c=D.counts.get(it.key);return c&&c.by!==userName()?it.p+' sudah dihitung oleh '+(c.by||'user lain')+'.':'';},
+  groupInfo:o=>{const n=Array.from(new Set(o.items.map(x=>banOwner(x.key)))).map(u=>u?uName(u):'belum ada');return '<span>PIC: '+esc(n.join(', '))+'</span>';},
+  stok:k=>{const u=banOwner(k);return stokHTML(k,false)+'<div class="meta"><span>PIC: '+esc(u?uName(u):'belum ada')+'</span></div>';},
+  pw:'belum dihitung',dw:'sudah saya bantu',act:'Bantu hitung',
+  empty:()=>'Tidak ada part yang bisa dibantu saat ini.',
+  allDone:'Semua part user lain sudah dihitung.'
+});
 let recScopeCache=null,rruN=2,rruRows=new Map();
 /* OK admin: part yang sudah direcount dan di-OK admin (kondisi apa pun) hilang dari Recount dan Recount Ulang, hasil akhirnya tetap di Report */
 const okBtn=(k,mode)=>isAdmin()&&mode==='done'?'<button class="btn block" type="button" data-ok="'+esc(k)+'">OK (selesai, hilang dari Recount)</button>':'';
@@ -1531,7 +1584,7 @@ function rcsResolve(pn,lc,wh,LI){
   let c=M.byPart.get(keyOf(pn))||LI.get(loose(pn))||[];
   if(!c.length)return {miss:1};
   if(wh){c=c.filter(y=>norm(y.w)===wh);if(!c.length)return {miss:1};}
-  if(norm(lc)){const a=c.filter(y=>norm(y.l)&&keyOf(y.l)===keyOf(lc));if(a.length)c=a;}
+  if(norm(lc)){let a=c.filter(y=>norm(y.l)&&keyOf(y.l)===keyOf(lc));if(!a.length)a=c.filter(y=>!norm(y.l));if(!a.length)return {nol:1};c=a;}
   if(c.length===1)return {k:ik(c[0])};
   return {amb:1};
 }
@@ -1553,7 +1606,7 @@ $('#rcsIn').addEventListener('change',async e=>{
     let wh=-1,bw=0;head.forEach((_,i)=>{let sc=0;sample.forEach(r=>{if(/^H5[0AB]$/i.test(norm(r[i])))sc++;});if(sc>bw){bw=sc;wh=i;}});
     if(wh<0)wh=head.findIndex(x=>/^wh|whn|warehouse|wh\s*no/i.test(x));
     let lc=find(/lokasi|location|^loc|^bin$|stor\.?\s*bin|storage\s*bin|rak|posisi/i,-1);if(lc===wh||lc===pn)lc=-1;
-    let q=find(/qty|quantity|stok|stock|jumlah|unrestricted/i,-1);
+    let q=qtyCol(head,-1);
     if(q<0||q===pn||q===wh||q===lc){let b=0;q=-1;head.forEach((_,i)=>{if(i===pn||i===wh||i===lc)return;let sc=0;sample.forEach(r=>{if(r[i]!==''&&parseQty(r[i])!==null)sc++;});if(sc>b){b=sc;q=i;}});}
     if(q<0)q=Math.min(head.length-1,pn===0?1:0);
     rimp={name:f.name,head:head,data:data,LI:LI,pn:pn,q:q,lc:lc,wh:wh};
@@ -1562,18 +1615,19 @@ $('#rcsIn').addEventListener('change',async e=>{
 });
 function rcsCalc(){
   const ip=+$('#rPn').value,iq=+$('#rQ').value,il=+$('#rLc').value,iw=+$('#rWh').value;
-  const inc=new Map();let miss=0,amb=0,bad=0;const ex=[],exA=[];
+  const inc=new Map();let miss=0,amb=0,bad=0,nol=0;const ex=[],exA=[],exL=[];
   rimp.data.forEach(r=>{
     const p=String(r[ip]==null?'':r[ip]).trim();if(!p)return;
     const q=parseQty(r[iq]);if(q===null||q<0){bad++;return;}
     const lc=il>=0?String(r[il]==null?'':r[il]).trim():'',wh=iw>=0?norm(r[iw]):'';
     const res=rcsResolve(p,lc,wh,rimp.LI);
     if(res.miss){miss++;if(ex.length<3&&ex.indexOf(p)<0)ex.push(p);return;}
+    if(res.nol){nol++;if(exL.length<3)exL.push(p+' @ '+lc);return;}
     if(res.amb){amb++;if(exA.length<3&&exA.indexOf(p)<0)exA.push(p);return;}
     const it=M.byKey.get(res.k),o=inc.get(res.k);
     if(o)o.q=round(o.q+q);else inc.set(res.k,{k:res.k,p:it.p,l:it.l||'',w:it.w||'',q:q});
   });
-  return {inc:inc,miss:miss,amb:amb,bad:bad,ex:ex,exA:exA};
+  return {inc:inc,miss:miss,amb:amb,bad:bad,nol:nol,ex:ex,exA:exA,exL:exL};
 }
 function renderRcsImport(){
   const p=$('#rcsPanel');
@@ -1596,6 +1650,7 @@ function renderRcsImport(){
       +(auto?' <b>'+fmt(auto)+'</b> part yang sudah dihitung langsung Sesuai (tidak perlu recount).':'')
       +(R.miss?'<br>Tidak ada di database, dilewati: '+fmt(R.miss)+(R.ex.length?' (contoh: '+R.ex.map(esc).join(', ')+')':'')+'.':'')
       +(R.amb?'<br>Ambigu (part ada di beberapa lokasi/WH dan file tidak membedakan), dilewati: '+fmt(R.amb)+(R.exA.length?' (contoh: '+R.exA.map(esc).join(', ')+')':'')+'. Pilih kolom lokasi atau WH supaya terbaca.':'')
+      +(R.nol?'<br>Lokasi di file tidak ada di Database Stock untuk part itu, dilewati: '+fmt(R.nol)+' baris (contoh: '+R.exL.map(esc).join(', ')+').':'')
       +(R.bad?'<br>Qty kosong atau bukan angka, dilewati: '+fmt(R.bad)+' baris.':'');
   };
   p.onchange=prev;prev();
@@ -1609,7 +1664,7 @@ function renderRcsImport(){
     R.inc.forEach((v,k)=>out.set(k,Object.assign({},v,{t:now})));
     const b=$('#rGo');b.disabled=true;b.textContent='Menyimpan…';
     const ok=await safe(()=>saveRcs(out));
-    if(ok){toast(fmt(R.inc.size)+' part stok recount tersimpan'+(R.miss+R.amb?', '+fmt(R.miss+R.amb)+' baris dilewati':''));rimp=null;renderRcsImport();}
+    if(ok){toast(fmt(R.inc.size)+' part stok recount tersimpan'+(R.miss+R.amb+R.nol+R.bad?', '+fmt(R.miss+R.amb+R.nol+R.bad)+' baris dilewati':''));rimp=null;renderRcsImport();}
     else{const b2=$('#rGo');if(b2){b2.disabled=false;b2.textContent='Terapkan';}}
   };
 }
@@ -1812,11 +1867,17 @@ function repRowHTML(r,pn){
     +'<div class="dcol"><small>Selisih</small><span class="diff '+r.st+'">'+(r.st==='pending'?'Belum':r.st==='ok'?'0':sgn(r.diff))+'</span></div></div>';
 }
 const dayKey=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());};
+/* mutasi dicocokkan sama seperti saat upload: persis dulu; bila nomor di file mutasi tidak persis ada di database, strip/spasi/nol depan diabaikan */
+function mvFor(p){
+  const k=keyOf(p),lp=loose(p),out=[];
+  MVI.forEach((a,mk)=>{if(mk===k||(lp&&!M.byPart.has(mk)&&a.length&&loose(a[0].p)===lp))out.push.apply(out,a);});
+  return out;
+}
 function traceSheet(p,hist){
-  const H=hist?D.hist.get(hisSel):null,k=keyOf(p),rows=(hist&&hisRows?hisRows:buildReport()).filter(r=>keyOf(r.p)===k);
-  const lim=H?dayKey(H.at):'';const mv=(MVI.get(k)||[]).filter(x=>!lim||!x.t||x.t<=lim).sort((a,b)=>(b.t||'').localeCompare(a.t||''));
+  const H=hist?D.hist.get(hisSel):null,k=keyOf(p),rows=(hist&&hisRows?hisRows:buildReport(true,true)).filter(r=>keyOf(r.p)===k);
+  const lim=H?dayKey(H.at):'';const mv=mvFor(p).filter(x=>!lim||!x.t||x.t<=lim).sort((a,b)=>(b.t||'').localeCompare(a.t||''));
   const dt=t=>t?t.slice(8)+'/'+t.slice(5,7)+'/'+t.slice(0,4):'-',v=x=>x==null?'-':fmt(x);
-  const locH=rows.length?'<table class="tr"><tr><th>Lokasi</th><th>Stok</th><th>Hitung</th><th>Penghitung</th><th>Selisih</th></tr>'+rows.map(r=>'<tr><td>'+esc(r.l||'(tanpa lokasi)')+'</td><td>'+fmt(r.sys)+'</td><td>'+v(r.fin)+'</td><td>'+esc(r.cb||'-')+'</td><td><span class="diff '+r.st+'">'+(r.st==='pending'?'Belum':r.st==='ok'?'0':sgn(r.diff))+'</span></td></tr>').join('')+'</table>':'<div class="muted small">Part tidak ada di database.</div>';
+  const locH=rows.length?'<table class="tr"><tr><th>Lokasi</th><th>Stok</th><th>Hitung</th><th>Penghitung</th><th>Selisih</th></tr>'+rows.map(r=>'<tr><td>'+esc(r.l||'(tanpa lokasi)')+(r.w?'<div class="small muted">WH '+esc(r.w)+'</div>':'')+(r.out?'<div class="small muted">di luar STO</div>':!hist&&rcPull().set.has(r.key)?'<div><span class="badge rc">Ditarik</span></div>':'')+'</td><td>'+fmt(r.sys)+'</td><td>'+v(r.fin)+'</td><td>'+esc(r.cb||'-')+'</td><td><span class="diff '+r.st+'">'+(r.st==='pending'?(r.out?'-':'Belum'):r.st==='ok'?'0':sgn(r.diff))+'</span></td></tr>').join('')+'</table>':'<div class="muted small">Part tidak ada di database.</div>';
   const tot=mv.reduce((a,x)=>a+x.q,0);
   const mvH=mv.length?'<div class="small muted">'+fmt(mv.length)+' pergerakan, total qty '+fmt(tot)+'</div><table class="tr"><tr><th>Tanggal</th><th>Petugas</th><th>Qty</th><th>Lokasi</th></tr>'+mv.slice(0,200).map(x=>'<tr><td>'+dt(x.t)+(x.k==='in'?' · Masuk':x.k==='out'?' · Keluar':'')+'</td><td>'+esc(x.u||'-')+'</td><td>'+fmt(x.q)+'</td><td>'+esc(x.f?x.f+' → ':'')+esc(x.l||'-')+'</td></tr>').join('')+'</table>':'<div class="note small">Belum ada data mutasi untuk part ini. Impor file mutasi lewat MENU STO MOVE, Impor Excel mutasi.</div>';
   const s=openSheet('<h2>Telusuri Selisih</h2>'+(H?'<div class="small muted">Dari riwayat: '+esc(H.name||'Opname')+'</div>':'')+'<div class="mono">'+esc(p)+'</div><div class="small muted">'+esc(rows[0]?rows[0].d:'')+'</div><h3>Ada di lokasi</h3>'+locH+'<h3>Pergerakan</h3>'+mvH+'<button id="trX" class="btn block" type="button">Tutup</button>');
@@ -1905,6 +1966,8 @@ async function saveSnapshot(name,startAt,rep,S){
   const n=Math.ceil(items.length/250);
   for(let i=0;i<n;i++)await store.set('hr-'+old,'c'+String(i).padStart(4,'0'),{items:items.slice(i*250,(i+1)*250)});
   await store.set('hist',old,Object.assign({sid:old,name:name,at:Date.now(),start:startAt||0,by:userName(),pics:pics},S));
+  const lm={};rep.forEach(r=>{if(r.l&&r.ca){const k=wkey(r.w)+'|'+keyOf(r.l);lm[k]=Math.max(lm[k]||0,r.ca);}});
+  try{await store.set('lokdone',old,{m:lm});}catch(e){console.error(e);}
 }
 function newOpnameSheet(){
   const rep=buildReport(),S=summarize(rep),st=D.meta.get('state')||{};
@@ -2370,7 +2433,59 @@ $('#lokExport').addEventListener('click',()=>{
   if(scopeKind()!=='loc'){toast('STO Lokasi belum diatur.');return;}
   $('#stoExport').click();
 });
+/* rentang lokasi: dari..sampai, urut alami; A01 sama dengan A1; "sampai A12" ikut A12-01 dst tapi tidak A120 */
+const locN=t=>norm(t).replace(/\d+/g,d=>d.replace(/^0+(?=\d)/,''));
+const locCmp=(a,b)=>locN(a).localeCompare(locN(b),'en',{numeric:true});
+function inRange(name,from,to){
+  const n=locN(name),f=locN(from),t=locN(to||from);
+  const under=p=>n.startsWith(p)&&!(/\d$/.test(p)&&/\d/.test(n.charAt(p.length)));
+  if(f&&!under(f)&&locCmp(n,f)<0)return false;
+  if(t&&!under(t)&&locCmp(n,t)>0)return false;
+  return true;
+}
+/* status tiap lokasi: berapa part sudah dihitung di opname ini, dan kapan terakhir dihitung di opname sebelumnya */
+function locStatus(){
+  const m=new Map();
+  MS.list.forEach(x=>{if(!norm(x.l))return;const k=wkey(x.w)+'|'+keyOf(x.l),r=m.get(k)||{tot:0,done:0,last:0};r.tot++;const c=D.counts.get(ik(x));if(c){r.done++;r.last=Math.max(r.last,c.at||0);}m.set(k,r);});
+  D.lokdone.forEach(v=>Object.keys((v&&v.m)||{}).forEach(k=>{const r=m.get(k);if(r)r.last=Math.max(r.last,v.m[k]);}));
+  return m;
+}
+const tgl=t=>new Date(t).toLocaleDateString('id-ID',{day:'numeric',month:'short'});
+/* gabungan lokasi yang jumlah part-nya paling dekat dengan target; bila sama dekat, utamakan urutan lebih awal */
+function closest(a,target){
+  const cap=Math.ceil(target)+a.reduce((m,x)=>Math.max(m,x.c),0),dp=new Array(cap+1);dp[0]={cost:0,pick:null};let hi=0;
+  a.forEach((x,i)=>{
+    for(let v=Math.min(hi,cap-x.c);v>=0;v--){const d=dp[v];if(!d)continue;const n=v+x.c,cost=d.cost+i+1;if(!dp[n]||cost<dp[n].cost)dp[n]={cost:cost,pick:{x:x,prev:d.pick}};}
+    hi=Math.min(cap,hi+x.c);
+  });
+  let best=0;for(let v=1;v<=cap;v++)if(dp[v]&&Math.abs(v-target)<Math.abs(best-target))best=v;
+  const out=[];for(let p=dp[best].pick;p;p=p.prev)out.push(p.x);return out;
+}
+/* adil per user: tiap PIC mengambil persen yang sama dari jumlah PART miliknya (lokasi tetap utuh, minimal 1 lokasi per PIC).
+   Prioritas: yang setengah jalan, belum pernah, lalu yang paling lama. Yang sudah selesai di opname ini dilewati. rows: {k,n,sk,c,o} */
+function pickLocs(rows,pct,stat){
+  if(pct>=100)return rows.map(x=>x.k);
+  const by=new Map();rows.forEach(x=>{if(!by.has(x.o))by.set(x.o,[]);by.get(x.o).push(x);});
+  const out=[];
+  by.forEach(a=>{
+    let left=a.reduce((t,x)=>t+x.c,0)*pct/100,got=0;
+    const tiers=new Map();
+    a.forEach(x=>{const s=stat.get(x.sk)||{tot:0,done:0,last:0};if(s.tot&&s.done>=s.tot)return;
+      const t=s.done>0?0:s.last?2+s.last:1;if(!tiers.has(t))tiers.set(t,[]);tiers.get(t).push(x);});
+    const keys=Array.from(tiers.keys()).sort((p,q)=>p-q);
+    for(const t of keys){
+      if(left<=0)break;
+      const list=tiers.get(t).sort((p,q)=>locCmp(p.n,q.n)),sum=list.reduce((n,x)=>n+x.c,0);
+      const take=sum<=left?list:closest(list,left);
+      take.forEach(x=>{out.push(x.k);got++;left-=x.c;});
+      if(sum>left&&take!==list)break;
+    }
+    if(!got&&keys.length)out.push(tiers.get(keys[0]).sort((p,q)=>p.c-q.c)[0].k);
+  });
+  return out;
+}
 function lokSheet(){
+  const LS=locStatus();
   const st=D.meta.get('state')||{};
   const saved=scopeKind()==='loc'?(st.whCfg||{}):{};
   const groups=WHS.slice();if(MS.list.some(x=>!norm(x.w)))groups.push('');
@@ -2378,31 +2493,65 @@ function lokSheet(){
   groups.forEach(g=>{
     const key=wkey(g),c=saved[key];sel[key]={m:(c&&c.m)||'off',locs:new Set((c&&c.locs)||[])};
     const m=new Map();let n=0;
-    MS.list.forEach(x=>{if(norm(x.w)!==g)return;n++;if(!norm(x.l))return;const kk=keyOf(x.l),r=m.get(kk)||{n:String(x.l).trim(),c:0};r.c++;m.set(kk,r);});
+    MS.list.forEach(x=>{if(norm(x.w)!==g)return;n++;if(!norm(x.l))return;const kk=keyOf(x.l),r=m.get(kk)||{n:String(x.l).trim(),c:0,o:own(x)};r.c++;m.set(kk,r);});
     cnt[key]=n;stats[key]=Array.from(m.entries()).sort((a,b)=>a[1].n.localeCompare(b[1].n,'id',{numeric:true}));
   });
   const panel=g=>{const key=wkey(g);return '<div class="panel" data-wh="'+key+'"><b>'+(g||'Tanpa WH')+'</b> <span class="small muted">'+fmt(cnt[key])+' baris stok · '+fmt(stats[key].length)+' lokasi</span><div class="radio">'
     +[['off','Tidak ikut STO'],['all','Semua stok di WH ini'],['loc','Pilih lokasi sendiri']].map(o=>'<label><input type="radio" name="lk_'+key+'" value="'+o[0]+'"'+(sel[key].m===o[0]?' checked':'')+'>'+o[1]+'</label>').join('')
-    +'</div><div class="lkLoc" hidden><input type="search" class="lkS" placeholder="Cari lokasi" aria-label="Cari lokasi"><div class="tools"><button type="button" class="btn lkAll">Pilih semua yang tampil</button><button type="button" class="btn lkNone">Kosongkan pilihan</button></div><div class="small muted lkN"></div><div class="radio lkL" style="max-height:240px;overflow:auto"></div></div></div>';};
+    +'</div><div class="lkLoc" hidden><div class="panel"><b>Pilih cepat</b><div class="tools"><label class="f grow">Dari lokasi<input type="text" class="lkF" placeholder="contoh A1" autocapitalize="characters" autocorrect="off" spellcheck="false"></label><label class="f grow">Sampai<input type="text" class="lkT" placeholder="contoh A12" autocapitalize="characters" autocorrect="off" spellcheck="false"></label><label class="f grow">Persen<input type="text" class="lkP" inputmode="numeric" value="100"></label></div><input type="range" class="lkSl" min="5" max="100" step="5" value="100" aria-label="Geser persentase" style="width:100%;accent-color:var(--accent)"><div class="two"><button type="button" class="btn lkEvery">Semua lokasi</button><button type="button" class="btn pri lkAuto">Pilih lokasi</button></div><div class="small muted">Kosongkan Dari dan Sampai untuk seluruh WH. Tiap user mengambil persen yang sama dari jumlah part miliknya. Lokasi tidak dipecah, jadi angkanya bisa sedikit di atas atau di bawah persen.</div><div class="small lkR"></div></div><input type="search" class="lkS" placeholder="Cari lokasi" aria-label="Cari lokasi"><div class="tools"><button type="button" class="btn lkAll">Pilih semua yang tampil</button><button type="button" class="btn lkNone">Kosongkan pilihan</button></div><div class="small muted lkN"></div><div class="radio lkL" style="max-height:240px;overflow:auto"></div></div></div>';};
   const s=openSheet('<h2>STO Lokasi</h2><div class="small muted">Daftar part diambil dari Database Stok ('+fmt(MS.list.length)+' baris). Tentukan tiap WH: tidak ikut, semua stok, atau lokasi tertentu.</div>'
     +groups.map(panel).join('')
+    +'<div id="lkSum" class="panel" hidden></div>'
+    +(D.counts.size?'<div class="radio"><label><input type="checkbox" id="lkKeep" checked>Part yang sudah dihitung di opname ini tetap masuk daftar dan Report</label></div>':'')
     +'<div id="lkErr" class="err" role="alert"></div><div class="two"><button id="lkNo" class="btn" type="button">Batal</button><button id="lkGo" class="btn pri" type="button">Simpan</button></div>');
   const box=key=>s.querySelector('[data-wh="'+key+'"]');
-  const count=key=>{let n=0;sel[key].locs.forEach(k=>{const r=stats[key].find(z=>z[0]===k);if(r)n+=r[1].c;});box(key).querySelector('.lkN').textContent=fmt(sel[key].locs.size)+' lokasi dipilih · '+fmt(n)+' part';};
+  const stTxt=k=>{const r=LS.get(k);if(!r)return '';return r.done>=r.tot?' · selesai':r.done?' · '+fmt(r.done)+'/'+fmt(r.tot)+' dihitung':r.last?' · terakhir '+tgl(r.last):' · belum pernah';};
+  const count=key=>{let n=0;sel[key].locs.forEach(k=>{const r=stats[key].find(z=>z[0]===k);if(r)n+=r[1].c;});box(key).querySelector('.lkN').textContent=fmt(sel[key].locs.size)+' lokasi dipilih · '+fmt(n)+' part';summary();};
+  /* pembagian per user dari pilihan saat ini. Pembanding: lokasi dalam rentang (bila pakai Pilih cepat), selain itu seluruh WH yang ikut */
+  const summary=()=>{
+    const m=new Map(),T={l:0,tl:0,p:0,tp:0};
+    const get=o=>{let r=m.get(o);if(!r){r={l:0,tl:0,p:0,tp:0};m.set(o,r);}return r;};
+    groups.forEach(g=>{const key=wkey(g),c=sel[key];if(c.m==='off')return;
+      if(c.m==='all'){MS.list.forEach(x=>{if(norm(x.w)===g&&!norm(x.l)){const r=get(own(x));r.p++;r.tp++;T.p++;T.tp++;}});}
+      stats[key].forEach(z=>{const on=c.m==='all'||c.locs.has(z[0]),base=on||c.m==='all'||!c.rng||c.rng.has(z[0]);if(!base)return;
+        [get(z[1].o),T].forEach(r=>{r.tl++;r.tp+=z[1].c;if(on){r.l++;r.p+=z[1].c;}});});
+    });
+    const e=s.querySelector('#lkSum');e.hidden=!T.tl&&!T.tp;
+    const pc=r=>r.tp?Math.round(r.p/r.tp*100):0;
+    const tr=(n,r,b)=>'<tr'+(b?' style="font-weight:700"':'')+'><td>'+esc(n)+'</td><td>'+fmt(r.l)+' / '+fmt(r.tl)+'</td><td>'+fmt(r.p)+' / '+fmt(r.tp)+'</td><td>'+pc(r)+'%</td></tr>';
+    e.innerHTML='<b>Pembagian hitung per user</b><table class="tr"><tr><th>User</th><th>Lokasi</th><th>Part</th><th>%</th></tr>'
+      +Array.from(m.entries()).sort((a,b)=>b[1].p-a[1].p).map(x=>tr(x[0]?uName(x[0]):'Belum ada PIC',x[1])).join('')+tr('Total',T,true)+'</table>';
+  };
+  const auto=b=>{
+    const key=b.dataset.wh,f=b.querySelector('.lkF').value.trim(),to=b.querySelector('.lkT').value.trim(),pct=parseQty(b.querySelector('.lkP').value),out=b.querySelector('.lkR');
+    if(pct===null||pct<=0||pct>100){out.textContent='Isi persen 1 sampai 100.';return;}
+    if(f&&to&&locCmp(f,to)>0){out.textContent='"Dari" harus lebih kecil dari "Sampai".';return;}
+    const rows=stats[key].map(x=>({k:x[0],n:x[1].n,sk:key+'|'+x[0],c:x[1].c,o:x[1].o})).filter(x=>!(f||to)||inRange(x.n,f,to));
+    const got=pickLocs(rows,pct,LS);
+    sel[key].rng=new Set(rows.map(x=>x.k));sel[key].locs=new Set(got);render(key);
+    const names=stats[key].filter(x=>sel[key].locs.has(x[0])).map(x=>x[1].n);
+    out.innerHTML=got.length?'<b>'+fmt(got.length)+' dari '+fmt(rows.length)+' lokasi dipilih:</b> '+esc(names.slice(0,30).join(', '))+(names.length>30?' +'+fmt(names.length-30)+' lagi':''):(rows.length?'Semua lokasi di rentang ini sudah selesai dihitung.':'Tidak ada lokasi di rentang itu.');
+  };
   const render=key=>{
     const b=box(key),c=sel[key];b.querySelector('.lkLoc').hidden=c.m!=='loc';
     const q=norm(b.querySelector('.lkS').value);
     const rows=stats[key].filter(x=>!q||norm(x[1].n).includes(q));
-    b.querySelector('.lkL').innerHTML=rows.length?rows.map(x=>'<label><input type="checkbox" class="lkC" value="'+esc(x[0])+'"'+(c.locs.has(x[0])?' checked':'')+'>'+esc(x[1].n)+' · '+fmt(x[1].c)+' part</label>').join(''):'<div class="small muted">'+(stats[key].length?'Tidak ada lokasi yang cocok.':'Belum ada stok dengan lokasi di WH ini.')+'</div>';
+    b.querySelector('.lkL').innerHTML=rows.length?rows.map(x=>'<label><input type="checkbox" class="lkC" value="'+esc(x[0])+'"'+(c.locs.has(x[0])?' checked':'')+'>'+esc(x[1].n)+' · '+fmt(x[1].c)+' part'+stTxt(key+'|'+x[0])+'</label>').join(''):'<div class="small muted">'+(stats[key].length?'Tidak ada lokasi yang cocok.':'Belum ada stok dengan lokasi di WH ini.')+'</div>';
     count(key);
   };
   s.addEventListener('change',e=>{const t=e.target,b=t.closest('[data-wh]');if(!b)return;const key=b.dataset.wh;
     if(t.type==='radio'){sel[key].m=t.value;render(key);}
     else if(t.classList.contains('lkC')){if(t.checked)sel[key].locs.add(t.value);else sel[key].locs.delete(t.value);count(key);}
   });
-  s.addEventListener('input',e=>{if(e.target.classList.contains('lkS'))render(e.target.closest('[data-wh]').dataset.wh);});
+  s.addEventListener('input',e=>{const t=e.target,b=t.closest('[data-wh]');if(!b)return;
+    if(t.classList.contains('lkS'))render(b.dataset.wh);
+    else if(t.classList.contains('lkSl')){b.querySelector('.lkP').value=t.value;auto(b);}
+    else if(t.classList.contains('lkP')){const v=parseQty(t.value);if(v>0&&v<=100){b.querySelector('.lkSl').value=v;auto(b);}}
+  });
   s.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const b=t.closest('[data-wh]');if(!b)return;const key=b.dataset.wh;
-    if(t.classList.contains('lkAll')){b.querySelectorAll('.lkC').forEach(c=>sel[key].locs.add(c.value));render(key);}
+    if(t.classList.contains('lkAuto'))auto(b);
+    else if(t.classList.contains('lkEvery')){b.querySelector('.lkF').value='';b.querySelector('.lkT').value='';b.querySelector('.lkP').value='100';b.querySelector('.lkSl').value='100';auto(b);}
+    else if(t.classList.contains('lkAll')){b.querySelectorAll('.lkC').forEach(c=>sel[key].locs.add(c.value));render(key);}
     else if(t.classList.contains('lkNone')){sel[key].locs.clear();render(key);}
   });
   groups.forEach(g=>render(wkey(g)));
@@ -2416,6 +2565,8 @@ function lokSheet(){
       else if(c.m==='loc'&&norm(x.l)&&sel[key].locs.has(keyOf(x.l)))set.add(ik(x));
     });
     if(!set.size){$('#lkErr',s).textContent='Belum ada part yang dipilih. Pilih "Semua stok" atau centang minimal satu lokasi.';return;}
+    const keep=$('#lkKeep',s);
+    if(keep&&keep.checked)D.counts.forEach((c,k)=>{if(M.byKey.has(k)&&inScope(k))set.add(k);});
     closeSheet();
     if(await safe(()=>saveScope('loc',set,null,cfg)))toast('STO Lokasi ('+fmt(set.size)+' part)');
   };
@@ -2631,6 +2782,7 @@ async function boot(){
   store.listen('mv',m=>{MV.rebuild(m);MVI=new Map();MV.list.forEach(x=>{const k=keyOf(x.p);if(!MVI.has(k))MVI.set(k,[]);MVI.get(k).push(x);});onData();},bad);
   store.listen('locs',(m,fc)=>{D.locs=m;if(!fc)got.locs=true;onData();},bad);
   store.listen('hist',(m,fc)=>{D.hist=m;if(!fc)got.hist=true;onData();},bad);
+  store.listen('lokdone',m=>{D.lokdone=m;onData();},bad);
   store.listen('meta',(m,fc)=>{
     D.meta=m;if(!fc)got.meta=true;
     const s=(m.get('state')||{}).sid||'main';
