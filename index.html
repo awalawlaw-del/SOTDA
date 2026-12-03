@@ -225,6 +225,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
 </div>
 
 <div id="shell" hidden>
+  <div id="updBar" class="note" hidden style="position:sticky;top:0;z-index:60;margin:0;text-align:center"><b>Ada versi baru aplikasi.</b> Perbarui dulu sebelum lanjut menghitung. <button id="updBtn" class="btn pri sm" type="button">Perbarui sekarang</button></div>
   <header class="top gut">
     <div class="in">
       <div style="display:flex;align-items:center;gap:10px;min-width:0"><button id="menuBtn" class="ib" type="button" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand">STODA KIMA</div></div>
@@ -325,6 +326,15 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <!-- HITUNG -->
     <section id="v-hit" class="view" hidden></section>
 
+    <!-- REPORT PER PIC -->
+    <section id="v-rpp" class="view" hidden>
+      <div class="panel"><h2 style="font-size:24px">Report per PIC</h2><div class="small muted">Rekap selisih tiap PIC, bisa dijadikan gambar untuk dibagikan ke grup.</div></div>
+      <label class="f">Pilih PIC<select id="rppWho"></select></label>
+      <div class="tiles" id="rppTiles"></div>
+      <button id="rppImg" class="btn pri block" type="button">Buat gambar rekap</button>
+      <div id="rppList" class="list"></div>
+    </section>
+
     <!-- BANTUAN -->
     <section id="v-ban" class="view" hidden></section>
 
@@ -374,6 +384,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <button class="tab" data-t="rec"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg>Recount</button>
     <button class="tab" data-t="rru"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4M9 12h6M12 9v6"/></svg>Recount Ulang</button>
     <button class="tab" data-t="rep"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Report</button>
+    <button class="tab" data-t="rpp"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16 13v6M20 9v10"/></svg>Report per PIC</button>
     <button class="tab" data-t="his"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></svg>Riwayat</button>
   </div></nav>
 <div id="sbScrim" class="scrim2" hidden></div>
@@ -811,22 +822,24 @@ function enter(){
   $('#modeChip').textContent=store.mode==='sb'?'Supabase':store.mode==='db'?'Data bersama':(store.fail?'Mode lokal (Supabase gagal)':'Mode lokal');
   $('#modeChip').classList.toggle('local',store.mode==='local');
   go(tab);
+  whatsNew();
 }
 
 /* ---------- navigasi ---------- */
 function go(t){
   tab=t;
   $$('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t?'page':'false'));
-  ['db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
+  ['db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
   renderActive();window.scrollTo(0,0);
 }
 $$('.tab').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
 let rq=null;
 function scheduleRender(){if(rq)return;rq=requestAnimationFrame(()=>{rq=null;if(me&&!$('#shell').hidden)renderActive();});}
 function renderActive(){
+  checkUpdate();
   $('#userBtn').textContent=userName();
   $$('.tab[data-admin]').forEach(b=>{b.hidden=!isAdmin();});$('#locBtn').hidden=!isAdmin();$('#asgBtn').hidden=!isAdmin();$('#scopeBtn').hidden=!isAdmin();scopeBanner();['dbWipe','mvBtn','hitWipe','recWipe','repWipe','recAsg','recPullBtn','rcsWipe'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=!isAdmin();});const xl=document.querySelector('label[for=xlsIn]');if(xl)xl.hidden=!isAdmin();
-  ({db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
+  ({db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
 }
 
 /* ---------- DATABASE ---------- */
@@ -2727,11 +2740,12 @@ $('#lWipe2').onclick=async()=>{
 $('#userBtn').addEventListener('click',()=>{
   const u=D.users.get(me)||{};
   const s=openSheet('<h2>'+esc(userName())+'</h2><div class="muted small">Peran: '+(u.role==='admin'?'Admin':'Petugas')+' · Penyimpanan: '+(store.mode==='sb'?'Supabase (data bersama)':store.mode==='db'?'data bersama':'lokal di HP ini')+'</div>'
-    +(isAdmin()?'<button id="mUsers" class="btn block" type="button">Kelola pengguna</button><button id="mNew" class="btn block" type="button">Mulai opname baru</button>':'')
+    +(isAdmin()?'<button id="mUpd" class="btn block" type="button">Umumkan update ke semua user</button><button id="mUsers" class="btn block" type="button">Kelola pengguna</button><button id="mNew" class="btn block" type="button">Mulai opname baru</button>':'')
     +'<button id="mOut" class="btn dan block" type="button">Keluar</button><button id="mClose" class="btn block" type="button">Tutup</button>');
   $('#mClose',s).onclick=closeSheet;$('#mOut',s).onclick=logout;
   if(isAdmin()){
     $('#mUsers',s).onclick=usersSheet;
+    $('#mUpd',s).onclick=announceUpdate;
     $('#mNew',s).onclick=newOpnameSheet;
   }
 });
@@ -2758,6 +2772,109 @@ function usersSheet(){
     if(ok){toast('Pengguna ditambahkan');usersSheet();}
   };
 }
+
+/* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
+const APP_VER=2026120301;
+const WHATS_NEW=['Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
+function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
+$('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
+async function announceUpdate(){
+  if(!isAdmin())return;
+  if(remoteVer()>APP_VER){toast('HP ini masih memakai versi lama. Perbarui dulu.');return;}
+  if(!await ask('Pastikan file baru <b>sudah diupload</b>. User yang masih memakai versi lebih lama akan melihat peringatan untuk memperbarui.','Umumkan'))return;
+  if(await safe(()=>store.set('meta','app',{ver:APP_VER,by:userName(),at:Date.now()})))toast('Update diumumkan');
+}
+function whatsNew(){
+  if(Number(LSget('so_seen_ver'))>=APP_VER)return;
+  const sh=openSheet('<h2>Aplikasi sudah diperbarui</h2><ul style="padding-left:20px;margin:0">'+WHATS_NEW.map(x=>'<li style="margin-bottom:8px">'+x+'</li>').join('')+'</ul><button id="wnOk" class="btn pri block" type="button">Mengerti</button>');
+  $('#wnOk',sh).onclick=()=>{LSset('so_seen_ver',String(APP_VER));closeSheet();};
+}
+
+/* ---------- REPORT PER PIC ---------- */
+let rppWho=null,rppLimit=60;
+function rppData(){
+  const by=new Map();
+  buildReport().forEach(r=>{const k=r.a||'__none';if(!by.has(k))by.set(k,[]);by.get(k).push(r);});
+  return by;
+}
+const picName=k=>k==='__none'?'Belum ada PIC':uName(k);
+const diffRows=rows=>rows.filter(r=>r.st==='plus'||r.st==='minus').sort((a,b)=>String(a.l).localeCompare(String(b.l),'en',{numeric:true})||String(a.p).localeCompare(String(b.p),'en',{numeric:true}));
+function renderRpp(){
+  const by=rppData(),sel=$('#rppWho');
+  const ks=Array.from(by.keys()).sort((a,b)=>picName(a).localeCompare(picName(b)));
+  if(rppWho===null||rppWho.u!==me)rppWho={u:me,v:!isAdmin()&&by.has(me)?me:'all'};
+  if(rppWho.v!=='all'&&!by.has(rppWho.v))rppWho.v='all';
+  const opts=[['all','Semua PIC (rekap)']].concat(ks.map(k=>[k,picName(k)+' ('+fmt(diffRows(by.get(k)).length)+' selisih)'])),sig=JSON.stringify(opts);
+  if(sel.dataset.sig!==sig){sel.innerHTML=opts.map(o=>'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>').join('');sel.dataset.sig=sig;}
+  sel.value=rppWho.v;
+  const rows=rppWho.v==='all'?[].concat.apply([],Array.from(by.values())):by.get(rppWho.v)||[];
+  $('#rppTiles').innerHTML=tilesHTML(summarize(rows));
+  const box=$('#rppList');
+  if(!rows.length){box.innerHTML=empty('Belum ada data.');return;}
+  if(rppWho.v==='all'){
+    box.innerHTML=ks.map(k=>{const S=summarize(by.get(k));return '<button class="row tap" type="button" data-pic="'+esc(k)+'"><div class="rm"><b>'+esc(picName(k))+'</b><div class="meta"><span>'+fmt(S.done)+' / '+fmt(S.tot)+' dihitung</span><span>Plus '+fmt(S.plus)+' ('+sgn(S.sp)+')</span><span>Minus '+fmt(S.minus)+' ('+sgn(S.sm)+')</span></div></div><span class="btn sm">Lihat</span></button>';}).join('');
+    return;
+  }
+  const d=diffRows(rows);
+  if(!d.length){box.innerHTML=empty('Tidak ada selisih untuk PIC ini.');return;}
+  box.innerHTML=d.slice(0,rppLimit).map(r=>repRowHTML(r,repPn)).join('')+(d.length>rppLimit?'<button class="btn block" type="button" id="rppMore">Tampilkan lebih banyak</button>':'');
+}
+$('#rppWho').addEventListener('change',e=>{rppWho={u:me,v:e.target.value};rppLimit=60;renderRpp();});
+$('#rppList').addEventListener('click',e=>{
+  if(e.target.closest('#rppMore')){rppLimit+=60;renderRpp();return;}
+  const b=e.target.closest('[data-pic]');if(b){rppWho={u:me,v:b.dataset.pic};rppLimit=60;renderRpp();window.scrollTo(0,0);}
+});
+/* gambar rekap digambar langsung di canvas; daftar panjang dipecah jadi beberapa halaman */
+function rppCanvases(){
+  const by=rppData(),all=rppWho.v==='all';
+  const rows=all?[].concat.apply([],Array.from(by.values())):by.get(rppWho.v)||[];
+  const S=summarize(rows);
+  const cols=all?[['PIC',40,'l'],['Dihitung',520,'r'],['Plus',640,'r'],['Qty +',780,'r'],['Minus',900,'r'],['Qty −',1040,'r']]
+    :[['Lokasi',40,'l'],['Part number / deskripsi',250,'l'],['Stok',770,'r'],['Hitung',890,'r'],['Selisih',1040,'r']];
+  const data=all?Array.from(by.keys()).sort((a,b)=>picName(a).localeCompare(picName(b))).map(k=>{const z=summarize(by.get(k));return {c:[picName(k),fmt(z.done)+'/'+fmt(z.tot),fmt(z.plus),sgn(z.sp),fmt(z.minus),sgn(z.sm)]};})
+    :diffRows(rows).map(r=>({c:[(r.l||'-'),r.p,fmt(r.sys),fmt(r.fin),sgn(r.diff)],sub:(r.w?'WH '+r.w+' · ':'')+(r.d||'')+(r.rec!==null?' · sudah recount':''),st:r.st}));
+  const PER=25,pages=Math.max(1,Math.ceil(data.length/PER)),out=[],now=new Date().toLocaleString('id-ID',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  for(let pg=0;pg<pages;pg++){
+    const part=data.slice(pg*PER,(pg+1)*PER),rh=all?56:74,W=1080,H=380+Math.max(1,part.length)*rh+70;
+    const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+    const txt=(t,x,y,size,color,bold,align,max)=>{g.font=(bold?'700 ':'400 ')+size+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';g.fillStyle=color;g.textAlign=align==='r'?'right':align==='c'?'center':'left';t=String(t);if(max&&g.measureText(t).width>max){while(t.length>1&&g.measureText(t+'…').width>max)t=t.slice(0,-1);t+='…';}g.fillText(t,x,y);};
+    g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#0d6e5e';g.fillRect(0,0,W,170);
+    txt('STODA KIMA · Rekap Selisih',40,58,28,'#cfeee6',true);
+    txt(all?'Semua PIC':'PIC: '+picName(rppWho.v),40,110,44,'#fff',true,'l',1000);
+    txt(now+(pages>1?' · halaman '+(pg+1)+' dari '+pages:''),40,148,22,'#cfeee6');
+    [['Dihitung',fmt(S.done)+' / '+fmt(S.tot),'#17211f'],['Sesuai',fmt(S.ok),'#17211f'],['Plus ('+sgn(S.sp)+')',fmt(S.plus),'#13795b'],['Minus ('+sgn(S.sm)+')',fmt(S.minus),'#c0392b']].forEach((t,i)=>{
+      const x=40+i*255;g.fillStyle='#f1f5f4';g.fillRect(x,190,235,100);txt(t[0],x+117,224,20,'#5b6b67',false,'c',220);txt(t[1],x+117,270,34,t[2],true,'c',220);});
+    g.fillStyle='#e3ece9';g.fillRect(24,308,W-48,48);
+    cols.forEach(h=>txt(h[0],h[1],340,21,'#17211f',true,h[2]));
+    let y=356;
+    if(!part.length)txt('Tidak ada selisih.',W/2,y+46,24,'#5b6b67',false,'c');
+    part.forEach((r,i)=>{
+      if(i%2){g.fillStyle='#f7f9f8';g.fillRect(24,y,W-48,rh);}
+      const base=y+(all?36:32),dc=r.st==='plus'?'#13795b':r.st==='minus'?'#c0392b':'#17211f';
+      r.c.forEach((v,j)=>{const h=cols[j],max=all?(j===0?340:130):(j===0?195:j===1?420:110);
+        txt(v,h[1],base,23,!all&&j===4?dc:all&&(j===2||j===3)?'#13795b':all&&j>3?'#c0392b':'#17211f',j===0||(!all&&(j===1||j===4)),h[2],max);});
+      if(r.sub)txt(r.sub,250,y+61,18,'#5b6b67',false,'l',560);
+      y+=rh;
+    });
+    txt('Selisih = hasil hitung akhir − stok sistem',40,H-28,18,'#5b6b67');
+    out.push(c);
+  }
+  return out;
+}
+$('#rppImg').addEventListener('click',async()=>{
+  if(!rppData().size){toast('Belum ada data.');return;}
+  const base='rekap-'+(rppWho.v==='all'?'semua-pic':picName(rppWho.v).replace(/[^A-Za-z0-9]+/g,'-'))+'-'+dayKey(Date.now());
+  const cs=rppCanvases(),files=[];
+  for(let i=0;i<cs.length;i++){const bl=await new Promise(r=>cs[i].toBlob(r,'image/png'));files.push(new File([bl],base+(cs.length>1?'-'+(i+1):'')+'.png',{type:'image/png'}));}
+  const urls=files.map(f=>URL.createObjectURL(f));
+  const canShare=!!(navigator.canShare&&navigator.canShare({files:files}));
+  const sh=openSheet('<h2>Gambar rekap</h2>'+(canShare?'<button id="rpShare" class="btn pri block" type="button">Bagikan (WhatsApp, dll)</button>':'')
+    +files.map((f,i)=>'<img src="'+urls[i]+'" alt="'+esc(f.name)+'" style="width:100%;border:1px solid var(--line);border-radius:10px"><a class="btn block" href="'+urls[i]+'" download="'+esc(f.name)+'">Unduh gambar'+(files.length>1?' '+(i+1)+' dari '+files.length:'')+'</a>').join('')
+    +'<button id="rpX" class="btn block" type="button">Tutup</button>');
+  $('#rpX',sh).onclick=()=>{urls.forEach(u=>URL.revokeObjectURL(u));closeSheet();};
+  if(canShare)$('#rpShare',sh).onclick=async()=>{try{await navigator.share({files:files});}catch(e){if(!e||e.name!=='AbortError')toast('Tidak bisa membagikan. Pakai tombol Unduh.');}};
+});
 
 /* ---------- mulai ---------- */
 function onData(){
