@@ -1175,7 +1175,7 @@ $('#v-rru').innerHTML=counterHTML('rru','Progres recount ulang','Scan lokasi ata
   +'<label class="f">Ronde<select id="rruRound"></select></label>'
   +'<div class="seg" id="rruSeg" role="group" aria-label="Daftar recount ulang"><button type="button" data-m="pending" aria-pressed="true">Perlu recount ulang</button><button type="button" data-m="done" aria-pressed="false">Sudah recount ulang</button></div>');
 $('#v-rec').innerHTML=counterHTML('rec','Progres recount','Scan lokasi atau part number',
-  '<div class="note small">Per lokasi: pilih lokasi, lalu isi qty hasil recount tiap part dan Submit. Daftar ini hanya berisi part yang hitungan pertamanya selisih dari stok recount (bila belum ada, dari stok sistem). Part yang sudah sama dengan stok recount otomatis tidak masuk sini dan langsung Sesuai. Hasil recount menggantikan hitungan pertama di Report. Bila Metode tarik lokasi lain aktif, lokasi lain dari part yang selisih (WH sama) juga masuk di sini dengan tanda Ditarik. Admin bisa mengatur persentase part yang di-recount. Lokasi H50 hasil tarikan otomatis masuk ke PIC lokasinya, kecuali admin menugaskan orang lain.</div><div id="recInfo" class="note small" hidden></div><button id="recAsg" class="btn block" type="button" hidden>Tugaskan recount H50</button><button id="recPullBtn" class="btn block" type="button" hidden>Metode tarik lokasi lain &amp; persentase</button>'
+  '<div class="note small">Per lokasi: pilih lokasi, lalu isi qty hasil recount tiap part dan Submit. Daftar ini hanya berisi part yang hitungan pertamanya selisih dari stok recount (bila belum ada, dari stok sistem). Part yang sudah sama dengan stok recount otomatis tidak masuk sini dan langsung Sesuai. Hasil recount menggantikan hitungan pertama di Report. Part yang hasil recountnya selisih 0 otomatis keluar dari menu ini dan masuk Report sebagai Sesuai. Bila Metode tarik lokasi lain aktif, lokasi lain dari part yang selisih (WH sama) juga masuk di sini dengan tanda Ditarik. Admin bisa mengatur persentase part yang di-recount. Lokasi H50 hasil tarikan otomatis masuk ke PIC lokasinya, kecuali admin menugaskan orang lain.</div><div id="recInfo" class="note small" hidden></div><button id="recAsg" class="btn block" type="button" hidden>Tugaskan recount H50</button><button id="recPullBtn" class="btn block" type="button" hidden>Metode tarik lokasi lain &amp; persentase</button>'
   +'<div class="seg" id="recSeg" role="group" aria-label="Daftar recount"><button type="button" data-m="pending" aria-pressed="true">Perlu recount</button><button type="button" data-m="done" aria-pressed="false">Sudah recount</button></div>');
 
 /* ---------- Hitung per LOKASI: pilih lokasi, semua part di lokasi itu muncul, submit per part, yang sudah submit hilang dari list ---------- */
@@ -1381,12 +1381,14 @@ async function okMany(keys){
   if(await safe(()=>par(keys,k=>store.set('recok-'+sid,k,{by:by,at:at}))))toast(fmt(keys.length)+' part di-OK');
 }
 const okOne=k=>okMany([k]);
+/* sudah direcount dan selisih akhir 0: selesai, keluar dari Recount dan Recount Ulang, tampil di Report sebagai Sesuai */
+const recOk=r=>r.rec!==null&&r.diff===0;
 const recC=LocCounter('rec',{
   scope:()=>{
     const m=new Map();
     const P=rcPull();
     buildReport(true).forEach(r=>{
-      if(D.rok.has(r.key))return;
+      if(D.rok.has(r.key)||recOk(r))return;
       if(!P.pick.has(r.key)&&r.rec===null)return;
       const it=M.byKey.get(r.key);
       if(it?!recPass(it,r.key):!(isAdmin()||(D.counts.get(r.key)||{}).by===userName()))return;
@@ -1398,8 +1400,9 @@ const recC=LocCounter('rec',{
   stok:k=>stokHTML(k,true,true)+rrLine(k)+recWho(k)+pullTag(k)+noteHTML(notesOf(k)),okBtn:okBtn,onOk:okOne,onOkAll:okMany,
   noteBtn:k=>{const n=notesOf(k).length;return '<button class="btn block" type="button" data-note="'+esc(k)+'">Catatan'+(n?' ('+fmt(n)+')':'')+'</button>';},onNote:k=>noteSheet(k),
   pw:'perlu recount',dw:'sudah direcount',act:'Recount',
-  empty:()=>'Belum ada part yang perlu recount. Part muncul di sini setelah dihitung di menu Hitung dan hasilnya selisih dari stok recount (atau stok sistem), beserta lokasi lain dari part itu bila Metode tarik lokasi lain aktif.',
-  allDone:'Semua part selisih sudah direcount. Cek hasilnya di Report.'
+  empty:()=>'Tidak ada part di menu Recount. Part yang sudah sesuai bisa dilihat di Report. Part muncul di sini setelah dihitung di menu Hitung dan hasilnya selisih dari stok recount (atau stok sistem), beserta lokasi lain dari part itu bila Metode tarik lokasi lain aktif.',
+  allDone:'Semua part selisih sudah direcount. Cek hasilnya di Report.',
+  noMsg:'Part ini tidak ada di daftar recount (sudah sesuai, sudah di-OK, atau tidak perlu recount). Cek di Report.'
 });
 
 /* ---------- RECOUNT ULANG: recount ke-2, 3, 4 dst atas hasil recount sebelumnya ---------- */
@@ -1407,7 +1410,7 @@ const rruC=LocCounter('rru',{
   scope:()=>{
     const m=new Map(),N=rruN;rruRows=new Map();
     buildReport(true).forEach(r=>{
-      if(D.rok.has(r.key)||!r.rn)return;
+      if(D.rok.has(r.key)||!r.rn||recOk(r))return;
       const has=r.rh.some(h=>h.n===N);
       if(!has&&!(r.rn===N-1&&r.diff!==0))return;
       const it=M.byKey.get(r.key);
@@ -2774,8 +2777,8 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120301;
-const WHATS_NEW=['Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const APP_VER=2026120401;
+const WHATS_NEW=['Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
 $('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
