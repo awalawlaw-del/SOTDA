@@ -559,7 +559,7 @@ async function saveMv(add){
   await MV.save(out);
 }
 /* ---------- state ---------- */
-const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map()};
+const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),share:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map()};
 const got={users:false,meta:false,master:false,locs:false,hist:false};
 let sid=null,unCounts=null,unRec=null,unSc=null,unRcs=null,unRasg=null,unRn=null,unRr=null,unRok=null,M={byKey:new Map(),byPart:new Map()};
 let me=null,tab='db',canWrite=null,booted=false;
@@ -581,7 +581,9 @@ const picOf=l=>{if(!norm(l))return '';const v=D.locs.get(keyOf(l));return v&&v.p
    WH H50 dan lainnya tidak diubah: ikut PIC lokasi masing-masing. */
 const DEPOT_WH=['H5A','H5B'];
 const isDepot=w=>DEPOT_WH.indexOf(norm(w))>=0;
-const own=x=>(x.w&&isDepot(x.w)&&picOf(x.w))||picOf(x.l)||((x.a&&D.users.has(x.a))?x.a:'');
+const ownBase=x=>(x.w&&isDepot(x.w)&&picOf(x.w))||picOf(x.l)||((x.a&&D.users.has(x.a))?x.a:'');
+/* pembagian khusus STO Lokasi (saling bantu) mengalahkan PIC lokasi selama opname ini */
+const own=x=>(D.share.size&&D.share.get(ik(x)))||ownBase(x);
 const hasOwner=x=>!!own(x);
 /* Recount: depo H5A dan H5B otomatis ke PIC-nya; selain itu (H50) dipilih manual admin lewat Tugaskan recount; lokasi H50 hasil tarikan yang belum ditugaskan ikut PIC lokasi */
 const recOwner=(k,x)=>isDepot(x.w)?own(x):(D.rasg.get(k)?resolvePic(D.rasg.get(k)):(rcPull().set.has(k)?own(x):''));
@@ -620,7 +622,7 @@ const asOpts=sel=>userOpts(sel,[['__loc','Sesuai PIC lokasi (otomatis)'],['','Be
 function scopeKind(){const k=(D.meta.get('state')||{}).scope;return k==='moved'||k==='loc'?k:'full';}
 const WHS=['H50','H5A','H5B'];
 const wkey=w=>norm(w)||'_';
-function whDesc(){const wc=(D.meta.get('state')||{}).whCfg||{};return Object.keys(wc).filter(w=>wc[w].m!=='off').map(w=>(w==='_'?'Tanpa WH':w)+': '+(wc[w].m==='all'?'semua stok':fmt((wc[w].locs||[]).length)+' lokasi')).join(' · ')||'belum ada yang dipilih';}
+function whDesc(){const wc=(D.meta.get('state')||{}).whCfg||{},q=(Object.values(wc).find(c=>c.q)||{}).q;return (q?(q.mode==='bagi'?'Saling bantu, dibagi rata ke '+fmt((q.users||[]).length)+' PIC · ':'Jatah '+fmt(q.n)+(q.mode==='part'?' part number':' lorong')+' per PIC · '):'')+Object.keys(wc).filter(w=>wc[w].m!=='off').map(w=>(w==='_'?'Tanpa WH':w)+': '+(wc[w].m==='all'?'semua stok':fmt((wc[w].locs||[]).length)+' lokasi')).join(' · ')||'belum ada yang dipilih';}
 function scopeMode(){return scopeKind()!=='full';}
 function inScope(k){return !scopeMode()||D.scopeSet.has(k);}
 function inRc(k){return inScope(k)||rcPull().set.has(k);}
@@ -1983,7 +1985,14 @@ async function saveSnapshot(name,startAt,rep,S){
   for(let i=0;i<n;i++)await store.set('hr-'+old,'c'+String(i).padStart(4,'0'),{items:items.slice(i*250,(i+1)*250)});
   await store.set('hist',old,Object.assign({sid:old,name:name,at:Date.now(),start:startAt||0,by:userName(),pics:pics},S));
   const lm={};rep.forEach(r=>{if(r.l&&r.ca){const k=wkey(r.w)+'|'+keyOf(r.l);lm[k]=Math.max(lm[k]||0,r.ca);}});
-  try{await store.set('lokdone',old,{m:lm});}catch(e){console.error(e);}
+  try{
+    await store.set('lokdone',old,{m:lm});
+    /* ingatan part yang sudah dihitung lewat STO Lokasi, supaya STO berikutnya lanjut ke part lain */
+    if(scopeKind()==='loc'){
+      const ks=rep.filter(r=>r.ca).map(r=>rk(r.p,r.l,r.w));
+      for(let i=0;i*400<ks.length;i++)await store.set('lokdone',old+'_'+i,{i:ks.slice(i*400,(i+1)*400)});
+    }
+  }catch(e){console.error(e);}
 }
 function newOpnameSheet(){
   const rep=buildReport(),S=summarize(rep),st=D.meta.get('state')||{};
@@ -2263,10 +2272,10 @@ function applyPct(full,pc,mvList){
   });
   return out;
 }
-async function saveScope(mode,set,locs,wcfg,full,pct){
+async function saveScope(mode,set,locs,wcfg,full,pct,share){
   const col='scope-'+sid,arr=Array.from(set).sort(),fa=full?Array.from(full).sort():[],ids=new Set();
   const nCh=Math.max(Math.ceil(arr.length/400),Math.ceil(fa.length/400));
-  for(let i=0;i<nCh;i++){const id='c'+String(i).padStart(4,'0');ids.add(id);const dat={k:arr.slice(i*400,(i+1)*400)};if(fa.length)dat.f=fa.slice(i*400,(i+1)*400);await store.set(col,id,dat);}
+  for(let i=0;i<nCh;i++){const id='c'+String(i).padStart(4,'0');ids.add(id);const dat={k:arr.slice(i*400,(i+1)*400)};if(share)dat.u=dat.k.map(k=>share.get(k)||'');if(fa.length)dat.f=fa.slice(i*400,(i+1)*400);await store.set(col,id,dat);}
   for(const id of Array.from(D.scopeCh.keys()))if(!ids.has(id))await store.del(col,id);
   await store.set('meta','state',Object.assign({},D.meta.get('state')||{},{scope:mode},locs?{scopeLocs:locs}:{},wcfg?{whCfg:wcfg}:{},{scopePct:pct||null}));
 }
@@ -2500,23 +2509,74 @@ function pickLocs(rows,pct,stat){
   });
   return out;
 }
+/* ---------- jatah per PIC: N part number atau N lorong ---------- */
+function lorongOf(l,rule){
+  const t=norm(l),a=t.split(/[-.\/ ]+/).filter(Boolean);
+  if(rule==='huruf')return (t.match(/^[A-Z]+/)||[a[0]||t])[0];
+  if(rule==='awal')return a[0]||t;
+  return a.length>1?a.slice(0,-1).join('-'):t;
+}
+/* berapa kali tiap part sudah dihitung di STO Lokasi sebelumnya */
+function lokTimes(){const m=new Map();D.lokdone.forEach(v=>((v&&v.i)||[]).forEach(k=>m.set(k,(m.get(k)||0)+1)));return m;}
+/* rows: baris stok yang boleh dipilih. Yang sudah dihitung (opname ini maupun STO Lokasi sebelumnya) dilewati sampai semua part milik PIC kebagian */
+function pickQuota(rows,o){
+  const times=lokTimes();
+  const by=new Map(),res={set:new Set(),pics:new Map(),noPic:0};
+  const grp=x=>wkey(x.w)+'|'+lorongOf(x.l,o.rule);
+  rows.forEach(x=>{if(!norm(x.l)||D.counts.has(ik(x)))return;const u=ownBase(x);if(!u){res.noPic++;return;}if(!by.has(u))by.set(u,[]);by.get(u).push(x);});
+  by.forEach((all_,u)=>{
+    const t=x=>times.get(ik(x))||0,min=all_.reduce((m,x)=>Math.min(m,t(x)),Infinity),a=all_.filter(x=>t(x)===min);
+    a.sort((x,y)=>wkey(x.w).localeCompare(wkey(y.w))||locCmp(x.l,y.l)||String(x.p).localeCompare(String(y.p),'en',{numeric:true}));
+    const pick=new Set(a.map(o.mode==='part'?x=>keyOf(x.p):grp).filter((v,i,all)=>all.indexOf(v)===i).slice(0,o.n));
+    const got=a.filter(x=>pick.has(o.mode==='part'?keyOf(x.p):grp(x)));
+    got.forEach(x=>res.set.add(ik(x)));
+    res.pics.set(u,{round:min+1,sisa:a.length-got.length,parts:new Set(got.map(x=>keyOf(x.p))).size,locs:new Set(got.map(x=>wkey(x.w)+'|'+keyOf(x.l))).size,lor:Array.from(new Set(got.map(x=>lorongOf(x.l,o.rule))))});
+  });
+  return res;
+}
+/* semua baris di rentang lokasi dibagi rata; tiap orang dapat blok lokasi yang berurutan */
+function pickShare(rows,users){
+  const a=rows.filter(x=>norm(x.l)&&!D.counts.has(ik(x))).sort((x,y)=>wkey(x.w).localeCompare(wkey(y.w))||locCmp(x.l,y.l)||String(x.p).localeCompare(String(y.p),'en',{numeric:true}));
+  const res={set:new Set(),share:new Map(),pics:new Map()};if(!users.length)return res;
+  users.forEach((u,i)=>{
+    const got=a.slice(Math.floor(i*a.length/users.length),Math.floor((i+1)*a.length/users.length));
+    got.forEach(x=>{res.set.add(ik(x));res.share.set(ik(x),u);});
+    res.pics.set(u,{n:got.length,from:got.length?got[0].l:'',to:got.length?got[got.length-1].l:''});
+  });
+  return res;
+}
 function lokSheet(){
   const LS=locStatus();
   const st=D.meta.get('state')||{};
   const saved=scopeKind()==='loc'?(st.whCfg||{}):{};
   const groups=WHS.slice();if(MS.list.some(x=>!norm(x.w)))groups.push('');
   const sel={},stats={},cnt={};
+  const hasSaved=Object.keys(saved).length>0;
+  const q0=Object.assign({mode:'manual',n:0,rule:'huruf'},(Object.values(saved).find(c=>c.q)||{}).q);
+  const isPic=new Set(MS.list.map(ownBase));
+  const num={part:q0.mode==='part'?q0.n:50,lorong:q0.mode==='lorong'?q0.n:1};
   groups.forEach(g=>{
     const key=wkey(g),c=saved[key];sel[key]={m:(c&&c.m)||'off',locs:new Set((c&&c.locs)||[])};
     const m=new Map();let n=0;
-    MS.list.forEach(x=>{if(norm(x.w)!==g)return;n++;if(!norm(x.l))return;const kk=keyOf(x.l),r=m.get(kk)||{n:String(x.l).trim(),c:0,o:own(x)};r.c++;m.set(kk,r);});
+    MS.list.forEach(x=>{if(norm(x.w)!==g)return;n++;if(!norm(x.l))return;const kk=keyOf(x.l),r=m.get(kk)||{n:String(x.l).trim(),c:0,o:ownBase(x)};r.c++;m.set(kk,r);});
     cnt[key]=n;stats[key]=Array.from(m.entries()).sort((a,b)=>a[1].n.localeCompare(b[1].n,'id',{numeric:true}));
   });
   const panel=g=>{const key=wkey(g);return '<div class="panel" data-wh="'+key+'"><b>'+(g||'Tanpa WH')+'</b> <span class="small muted">'+fmt(cnt[key])+' baris stok · '+fmt(stats[key].length)+' lokasi</span><div class="radio">'
     +[['off','Tidak ikut STO'],['all','Semua stok di WH ini'],['loc','Pilih lokasi sendiri']].map(o=>'<label><input type="radio" name="lk_'+key+'" value="'+o[0]+'"'+(sel[key].m===o[0]?' checked':'')+'>'+o[1]+'</label>').join('')
     +'</div><div class="lkLoc" hidden><div class="panel"><b>Pilih cepat</b><div class="tools"><label class="f grow">Dari lokasi<input type="text" class="lkF" placeholder="contoh A1" autocapitalize="characters" autocorrect="off" spellcheck="false"></label><label class="f grow">Sampai<input type="text" class="lkT" placeholder="contoh A12" autocapitalize="characters" autocorrect="off" spellcheck="false"></label><label class="f grow">Persen<input type="text" class="lkP" inputmode="numeric" value="100"></label></div><input type="range" class="lkSl" min="5" max="100" step="5" value="100" aria-label="Geser persentase" style="width:100%;accent-color:var(--accent)"><div class="two"><button type="button" class="btn lkEvery">Semua lokasi</button><button type="button" class="btn pri lkAuto">Pilih lokasi</button></div><div class="small muted">Kosongkan Dari dan Sampai untuk seluruh WH. Tiap user mengambil persen yang sama dari jumlah part miliknya. Lokasi tidak dipecah, jadi angkanya bisa sedikit di atas atau di bawah persen.</div><div class="small lkR"></div></div><input type="search" class="lkS" placeholder="Cari lokasi" aria-label="Cari lokasi"><div class="tools"><button type="button" class="btn lkAll">Pilih semua yang tampil</button><button type="button" class="btn lkNone">Kosongkan pilihan</button></div><div class="small muted lkN"></div><div class="radio lkL" style="max-height:240px;overflow:auto"></div></div></div>';};
   const s=openSheet('<h2>STO Lokasi</h2><div class="small muted">Daftar part diambil dari Database Stok ('+fmt(MS.list.length)+' baris). Tentukan tiap WH: tidak ikut, semua stok, atau lokasi tertentu.</div>'
-    +groups.map(panel).join('')
+    +'<div class="panel"><b>Metode penentuan</b><div class="radio">'
+    +[['manual','Pilih WH dan lokasi sendiri'],['part','Jatah part number per PIC (contoh: 50 part)'],['lorong','Jatah lorong per PIC (contoh: 1 lorong semua)'],['bagi','Saling bantu: rentang lokasi dibagi rata ke semua PIC']].map(o=>'<label><input type="radio" name="lkMt" value="'+o[0]+'"'+(q0.mode===o[0]?' checked':'')+'>'+o[1]+'</label>').join('')
+    +'</div></div>'
+    +'<div id="lkAutoBox" class="panel" hidden><b>WH yang ikut</b><div class="radio">'
+    +groups.map(g=>'<label><input type="checkbox" class="lkW" value="'+esc(wkey(g))+'"'+(!hasSaved||(saved[wkey(g)]&&saved[wkey(g)].m!=='off')?' checked':'')+'>'+esc(g||'Tanpa WH')+'</label>').join('')
+    +'</div><div id="lkBg"><div class="tools"><label class="f grow">Dari lokasi<input type="text" id="lkBf" placeholder="contoh A1" autocapitalize="characters" value="'+esc(q0.from||'')+'"></label><label class="f grow">Sampai<input type="text" id="lkBt" placeholder="contoh A14" autocapitalize="characters" value="'+esc(q0.to||'')+'"></label></div><b>PIC yang ikut</b><div class="radio">'
+    +Array.from(D.users.keys()).sort().map(u=>'<label><input type="checkbox" class="lkU" value="'+esc(u)+'"'+((q0.users?q0.users.includes(u):isPic.has(u))?' checked':'')+'>'+esc(uName(u))+'</label>').join('')
+    +'</div></div><label class="f" id="lkNw"><span id="lkNl"></span><input type="text" id="lkN" inputmode="numeric"></label>'
+    +'<label class="f" id="lkRw">Cara membaca lorong dari kode lokasi<select id="lkRule">'
+    +[['huruf','Huruf depan (A12-01 = lorong A)'],['awal','Bagian pertama (A12-01 = lorong A12)'],['akhir','Tanpa bagian terakhir (A-12-01 = lorong A-12)']].map(o=>'<option value="'+o[0]+'"'+(q0.rule===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')
+    +'</select></label><div id="lkQp" class="small"></div></div>'
+    +'<div id="lkMan">'+groups.map(panel).join('')+'</div>'
     +'<div id="lkSum" class="panel" hidden></div>'
     +(D.counts.size?'<div class="radio"><label><input type="checkbox" id="lkKeep" checked>Part yang sudah dihitung di opname ini tetap masuk daftar dan Report</label></div>':'')
     +'<div id="lkErr" class="err" role="alert"></div><div class="two"><button id="lkNo" class="btn" type="button">Batal</button><button id="lkGo" class="btn pri" type="button">Simpan</button></div>');
@@ -2528,7 +2588,7 @@ function lokSheet(){
     const m=new Map(),T={l:0,tl:0,p:0,tp:0};
     const get=o=>{let r=m.get(o);if(!r){r={l:0,tl:0,p:0,tp:0};m.set(o,r);}return r;};
     groups.forEach(g=>{const key=wkey(g),c=sel[key];if(c.m==='off')return;
-      if(c.m==='all'){MS.list.forEach(x=>{if(norm(x.w)===g&&!norm(x.l)){const r=get(own(x));r.p++;r.tp++;T.p++;T.tp++;}});}
+      if(c.m==='all'){MS.list.forEach(x=>{if(norm(x.w)===g&&!norm(x.l)){const r=get(ownBase(x));r.p++;r.tp++;T.p++;T.tp++;}});}
       stats[key].forEach(z=>{const on=c.m==='all'||c.locs.has(z[0]),base=on||c.m==='all'||!c.rng||c.rng.has(z[0]);if(!base)return;
         [get(z[1].o),T].forEach(r=>{r.tl++;r.tp+=z[1].c;if(on){r.l++;r.p+=z[1].c;}});});
     });
@@ -2571,20 +2631,59 @@ function lokSheet(){
     else if(t.classList.contains('lkNone')){sel[key].locs.clear();render(key);}
   });
   groups.forEach(g=>render(wkey(g)));
+  const mt=()=>s.querySelector('input[name="lkMt"]:checked').value;
+  const whOn=()=>new Set(Array.from(s.querySelectorAll('.lkW:checked')).map(c=>c.value));
+  const bagi=()=>{const f=$('#lkBf',s).value.trim(),t=$('#lkBt',s).value.trim(),w=whOn();
+    if(!f&&!t)return null;
+    return pickShare(MS.list.filter(x=>w.has(wkey(x.w))&&inRange(x.l,f,t||(f?f:''))),Array.from(s.querySelectorAll('.lkU:checked')).map(c=>c.value));};
+  const quota=()=>{const mode=mt(),n=parseQty($('#lkN',s).value),w=whOn();
+    if(mode==='bagi')return bagi();
+    if(n===null||n<1||n%1)return null;
+    return pickQuota(MS.list.filter(x=>w.has(wkey(x.w))),{mode:mode,n:n,rule:$('#lkRule',s).value});};
+  const preview=()=>{
+    if(mt()==='manual')return;
+    const r=quota(),e=$('#lkQp',s);
+    if(mt()==='bagi'){e.innerHTML=!r?'Isi rentang lokasinya dulu.':!r.set.size?'Tidak ada part yang bisa dibagi. Cek rentang, WH, dan PIC yang dicentang.'
+      :'<b>Total '+fmt(r.set.size)+' baris part</b><table class="tr"><tr><th>PIC</th><th>Part</th><th>Mulai</th><th>Sampai</th></tr>'+Array.from(r.pics.entries()).map(([u,v])=>'<tr><td>'+esc(uName(u))+'</td><td>'+fmt(v.n)+'</td><td>'+esc(v.from)+'</td><td>'+esc(v.to)+'</td></tr>').join('')+'</table>';return;}
+    if(!r){e.textContent='Isi jumlah dengan angka bulat, minimal 1.';return;}
+    e.innerHTML=(r.pics.size?'<table class="tr"><tr><th>PIC</th><th>Part</th><th>Lokasi</th><th>Putaran</th><th>Sisa baris</th>'+(mt()==='lorong'?'<th>Lorong</th>':'')+'</tr>'
+      +Array.from(r.pics.entries()).map(([u,v])=>'<tr><td>'+esc(uName(u))+'</td><td>'+fmt(v.parts)+'</td><td>'+fmt(v.locs)+'</td><td>'+v.round+'</td><td>'+fmt(v.sisa)+'</td>'+(mt()==='lorong'?'<td>'+esc(v.lor.join(', '))+'</td>':'')+'</tr>').join('')+'</table>'
+      :'Tidak ada part yang bisa dibagi. Cek PIC Lokasi dan WH yang dicentang.')
+      +(r.noPic?'<div class="muted">'+fmt(r.noPic)+' baris stok belum punya PIC, jadi tidak ikut.</div>':'');
+  };
+  const method=()=>{
+    const m=mt(),auto_=m!=='manual';
+    $('#lkAutoBox',s).hidden=!auto_;$('#lkMan',s).hidden=auto_;
+    if(auto_){$('#lkSum',s).hidden=true;$('#lkBg',s).hidden=m!=='bagi';$('#lkNw',s).hidden=m==='bagi';$('#lkNl',s).textContent=m==='part'?'Jumlah part number per PIC':'Jumlah lorong per PIC';$('#lkN',s).value=num[m]||'';$('#lkRw',s).hidden=m!=='lorong';preview();}
+    else groups.forEach(g=>render(wkey(g)));
+  };
+  s.addEventListener('change',e=>{const t=e.target;if(t.name==='lkMt')method();else if(t.classList.contains('lkW')||t.classList.contains('lkU')||t.id==='lkRule')preview();});
+  ['#lkBf','#lkBt'].forEach(i=>$(i,s).addEventListener('input',preview));
+  $('#lkN',s).addEventListener('input',e=>{num[mt()]=e.target.value;preview();});
+  method();
   $('#lkNo',s).onclick=closeSheet;
   $('#lkGo',s).onclick=async()=>{
-    const set=new Set(),cfg={};
+    let set=new Set(),share=null;const cfg={};
+    if(mt()!=='manual'){
+      const r=quota();
+      if(!r||!r.set.size){$('#lkErr',s).textContent='Belum ada part yang terpilih. Cek jumlah, WH, dan PIC Lokasi.';return;}
+      set=r.set;share=r.share||null;
+      const w=whOn(),q=Object.assign({mode:mt(),n:parseQty($('#lkN',s).value),rule:$('#lkRule',s).value},share?{from:$('#lkBf',s).value.trim(),to:$('#lkBt',s).value.trim(),users:Array.from(r.pics.keys())}:{}),lk=new Map();
+      MS.list.forEach(x=>{const k=wkey(x.w);if(!set.has(ik(x)))return;if(!lk.has(k))lk.set(k,new Set());lk.get(k).add(keyOf(x.l));});
+      groups.forEach(g=>{const k=wkey(g);cfg[k]={m:w.has(k)?'loc':'off',locs:Array.from(lk.get(k)||[]),q:q};});
+    }else{
     groups.forEach(g=>{const key=wkey(g);cfg[key]={m:sel[key].m,locs:Array.from(sel[key].locs)};});
     MS.list.forEach(x=>{
       const key=wkey(x.w),c=cfg[key];if(!c)return;
       if(c.m==='all')set.add(ik(x));
       else if(c.m==='loc'&&norm(x.l)&&sel[key].locs.has(keyOf(x.l)))set.add(ik(x));
     });
+    }
     if(!set.size){$('#lkErr',s).textContent='Belum ada part yang dipilih. Pilih "Semua stok" atau centang minimal satu lokasi.';return;}
     const keep=$('#lkKeep',s);
-    if(keep&&keep.checked)D.counts.forEach((c,k)=>{if(M.byKey.has(k)&&inScope(k))set.add(k);});
+    if(keep&&keep.checked)D.counts.forEach((c,k)=>{if(M.byKey.has(k)&&inScope(k)){set.add(k);if(share&&D.share.get(k))share.set(k,D.share.get(k));}});
     closeSheet();
-    if(await safe(()=>saveScope('loc',set,null,cfg)))toast('STO Lokasi ('+fmt(set.size)+' part)');
+    if(await safe(()=>saveScope('loc',set,null,cfg,null,null,share)))toast('STO Lokasi ('+fmt(set.size)+' part)');
   };
 }
 $('#lokBtn').addEventListener('click',lokSheet);
@@ -2907,10 +3006,10 @@ async function boot(){
     D.meta=m;if(!fc)got.meta=true;
     const s=(m.get('state')||{}).sid||'main';
     if(s!==sid){
-      sid=s;if(unCounts)unCounts();if(unRec)unRec();if(unSc)unSc();if(unRcs)unRcs();if(unRasg)unRasg();if(unRn)unRn();if(unRr)unRr();if(unRok)unRok();D.rr=new Map();D.rok=new Map();D.counts=new Map();D.recounts=new Map();D.scopeSet=new Set();D.scopeCh=new Map();D.scopeFull=null;D.rcs=new Map();D.rcsCh=new Map();D.rasg=new Map();D.rasgCh=new Map();D.rnotes=new Map();
+      sid=s;if(unCounts)unCounts();if(unRec)unRec();if(unSc)unSc();if(unRcs)unRcs();if(unRasg)unRasg();if(unRn)unRn();if(unRr)unRr();if(unRok)unRok();D.rr=new Map();D.rok=new Map();D.counts=new Map();D.recounts=new Map();D.scopeSet=new Set();D.share=new Map();D.scopeCh=new Map();D.scopeFull=null;D.rcs=new Map();D.rcsCh=new Map();D.rasg=new Map();D.rasgCh=new Map();D.rnotes=new Map();
       unCounts=store.listen('counts-'+sid,cm=>{D.counts=cm;onData();},bad);
       unRec=store.listen('recounts-'+sid,cm=>{D.recounts=cm;onData();},bad);
-      unSc=store.listen('scope-'+sid,cm=>{D.scopeCh=cm;const st=new Set(),fl=new Set();cm.forEach(v=>{(v.k||[]).forEach(k=>st.add(k));(v.f||[]).forEach(k=>fl.add(k));});D.scopeSet=st;D.scopeFull=fl.size?fl:null;onData();},bad);
+      unSc=store.listen('scope-'+sid,cm=>{D.scopeCh=cm;const st=new Set(),fl=new Set();const sh=new Map();cm.forEach(v=>{(v.k||[]).forEach((k,i)=>{st.add(k);if(v.u&&v.u[i])sh.set(k,v.u[i]);});(v.f||[]).forEach(k=>fl.add(k));});D.share=sh;D.scopeSet=st;D.scopeFull=fl.size?fl:null;onData();},bad);
       unRcs=store.listen('rcstock-'+sid,cm=>{D.rcsCh=cm;const m=new Map();Array.from(cm.keys()).sort().forEach(id=>((cm.get(id)||{}).items||[]).forEach(o=>m.set(o.k,o)));D.rcs=m;onData();},bad);
       unRasg=store.listen('recasg-'+sid,cm=>{D.rasgCh=cm;const m=new Map();cm.forEach(v=>(v.k||[]).forEach(k=>m.set(k,v.u)));D.rasg=m;onData();},bad);
       unRn=store.listen('recnote-'+sid,cm=>{D.rnotes=cm;onData();},bad);
