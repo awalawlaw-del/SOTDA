@@ -201,6 +201,12 @@ main{padding-bottom:40px}
   .top,main{margin-left:272px}
   #menuBtn,.scrim2{display:none!important}
 }
+/* pesan STO */
+.msgtxt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:18px;font-weight:600;line-height:1.5}
+.msgbox{background:var(--warn-soft);border:2px solid var(--pick);border-radius:var(--r);padding:12px 14px;display:grid;gap:4px}
+.msgpop{position:fixed;inset:0;z-index:55;background:rgba(10,15,13,.7);display:flex;align-items:center;justify-content:center;padding:20px}
+.msgpop>div{width:100%;max-width:460px;max-height:88dvh;overflow:auto;background:var(--surface);border-radius:20px;padding:20px;display:grid;gap:14px}
+textarea#msgText{width:100%;min-height:130px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:16px;resize:vertical}
 input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:16px}
 </style>
 
@@ -238,6 +244,18 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
 
   <main class="gut"><div class="in">
     <div id="roNote" class="note" hidden style="margin-bottom:14px">Akun Claude kamu hanya bisa melihat data. Minta pemilik halaman ini memberi akses Contributor supaya bisa menyimpan.</div>
+
+    <div id="msgBar" class="msgbox" hidden style="margin-bottom:14px"></div>
+
+    <!-- PESAN STO -->
+    <section id="v-msg" class="view" hidden>
+      <div class="panel"><h2 style="font-size:24px">Pesan STO</h2><div class="small muted">Tulis pesan sebelum STO. Pesan muncul di layar semua user (harus ditekan "Saya mengerti"), lalu tetap tampil di bagian atas halaman sampai kamu matikan.</div></div>
+      <label class="f">Isi pesan<textarea id="msgText" maxlength="1000" placeholder="Contoh: Barang lebih dikasih keluar dari lokasi sebelum STO."></textarea></label>
+      <button id="msgEx" class="btn sm" type="button">Pakai contoh: barang lebih</button>
+      <button id="msgSend" class="btn pri block" type="button">Kirim ke semua user</button>
+      <button id="msgOff" class="btn dan block" type="button" hidden>Matikan pesan</button>
+      <div id="msgReaders" class="list"></div>
+    </section>
 
     <!-- DATABASE -->
     <section id="v-db" class="view">
@@ -373,6 +391,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
 
   <nav class="tabs" aria-label="Menu utama"><div class="in">
     <div class="brand">STODA KIMA<small>Stok Opname Gudang</small></div>
+    <button class="tab" data-t="msg" data-admin><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>Pesan STO</button>
     <button class="tab" data-t="db" aria-current="page"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>Database Stock</button>
     <button class="tab" data-t="loc" data-admin><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>PIC Lokasi</button>
     <button class="tab" data-t="mvl" data-admin><svg viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg>Pindah Lokasi</button>
@@ -388,6 +407,14 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <button class="tab" data-t="his"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></svg>Riwayat</button>
   </div></nav>
 <div id="sbScrim" class="scrim2" hidden></div>
+</div>
+
+<div id="msgPop" class="msgpop" hidden role="alertdialog" aria-modal="true" aria-labelledby="msgPopT">
+  <div>
+    <h2 id="msgPopT" style="font-size:24px">📢 Pesan sebelum STO</h2>
+    <div id="msgPopBody" class="msgbox"></div>
+    <button id="msgOk" class="btn pri block" type="button">Saya mengerti</button>
+  </div>
 </div>
 
 <div id="toast" class="toast" hidden role="status"></div>
@@ -559,7 +586,7 @@ async function saveMv(add){
   await MV.save(out);
 }
 /* ---------- state ---------- */
-const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),share:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map()};
+const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),share:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map(),msgRead:new Map()};
 const got={users:false,meta:false,master:false,locs:false,hist:false};
 let sid=null,unCounts=null,unRec=null,unSc=null,unRcs=null,unRasg=null,unRn=null,unRr=null,unRok=null,M={byKey:new Map(),byPart:new Map()};
 let me=null,tab='db',canWrite=null,booted=false;
@@ -794,6 +821,7 @@ async function hashPw(u,p){
   let h=5381;for(const c of data)h=((h<<5)+h+c)>>>0;return 'x'+h.toString(16);
 }
 function showAuth(){
+  $('#msgPop').hidden=true;msgSeen='';tab='db';
   $('#loading').hidden=true;$('#shell').hidden=true;$('#auth').hidden=false;
   const first=D.users.size===0;
   $('#aNameWrap').hidden=!first;$('#aPass2Wrap').hidden=!first;$('#aHint').hidden=!first;
@@ -831,17 +859,17 @@ function enter(){
 function go(t){
   tab=t;
   $$('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t?'page':'false'));
-  ['db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
+  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
   renderActive();window.scrollTo(0,0);
 }
 $$('.tab').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
 let rq=null;
 function scheduleRender(){if(rq)return;rq=requestAnimationFrame(()=>{rq=null;if(me&&!$('#shell').hidden)renderActive();});}
 function renderActive(){
-  checkUpdate();
+  checkUpdate();checkMsg();
   $('#userBtn').textContent=userName();
   $$('.tab[data-admin]').forEach(b=>{b.hidden=!isAdmin();});$('#locBtn').hidden=!isAdmin();$('#asgBtn').hidden=!isAdmin();$('#scopeBtn').hidden=!isAdmin();scopeBanner();['dbWipe','mvBtn','hitWipe','recWipe','repWipe','recAsg','recPullBtn','rcsWipe'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=!isAdmin();});const xl=document.querySelector('label[for=xlsIn]');if(xl)xl.hidden=!isAdmin();
-  ({db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
+  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
 }
 
 /* ---------- DATABASE ---------- */
@@ -2876,8 +2904,8 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120401;
-const WHATS_NEW=['Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const APP_VER=2026120801;
+const WHATS_NEW=['<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
 $('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
@@ -2892,6 +2920,52 @@ function whatsNew(){
   const sh=openSheet('<h2>Aplikasi sudah diperbarui</h2><ul style="padding-left:20px;margin:0">'+WHATS_NEW.map(x=>'<li style="margin-bottom:8px">'+x+'</li>').join('')+'</ul><button id="wnOk" class="btn pri block" type="button">Mengerti</button>');
   $('#wnOk',sh).onclick=()=>{LSset('so_seen_ver',String(APP_VER));closeSheet();};
 }
+
+/* ---------- PESAN STO: disimpan di meta/pesan, tanda sudah baca di koleksi pesanread ---------- */
+let msgLoaded=false,msgSeen='';
+const msgNow=()=>{const m=D.meta.get('pesan');return m&&m.on&&m.text?m:null;};
+const msgKey=(m,u)=>m.at+'~'+u;
+const msgFrom=m=>'<div class="small muted">Dari '+esc(m.by||'Admin')+' · '+esc(fmtTime(m.at))+'</div>';
+function checkMsg(){
+  const m=msgNow(),bar=$('#msgBar'),pop=$('#msgPop');
+  bar.hidden=!m||tab==='msg';
+  if(m)bar.innerHTML='<b>📢 Pesan STO</b><div class="msgtxt" style="font-size:15px">'+esc(m.text)+'</div>'+msgFrom(m);
+  const show=!!(m&&me&&msgLoaded&&msgSeen!==msgKey(m,me)&&!D.msgRead.has(msgKey(m,me)));
+  if(show){$('#msgPopBody').innerHTML='<div class="msgtxt">'+esc(m.text)+'</div>'+msgFrom(m);}
+  pop.hidden=!show;
+}
+$('#msgOk').addEventListener('click',async()=>{
+  const m=msgNow();if(!m){$('#msgPop').hidden=true;return;}
+  const k=msgKey(m,me);msgSeen=k;$('#msgPop').hidden=true;
+  await safe(()=>store.set('pesanread',k,{at:Date.now()}),'Tanda sudah baca gagal disimpan. Cek koneksi.');
+});
+function renderMsg(){
+  const m=msgNow(),t=$('#msgText'),stamp=m?String(m.at):'';
+  /* isi kotak hanya diganti saat pesannya berubah, supaya ketikan tidak tertimpa */
+  if(t.dataset.at!==stamp){t.value=m?m.text:'';t.dataset.at=stamp;}
+  $('#msgOff').hidden=!m;
+  const box=$('#msgReaders');
+  if(!m){box.innerHTML=empty('Belum ada pesan aktif.');return;}
+  const us=Array.from(D.users.keys()).map(u=>({u:u,r:D.msgRead.get(msgKey(m,u))})).sort((a,b)=>(!!a.r-!!b.r)||uName(a.u).localeCompare(uName(b.u)));
+  box.innerHTML='<b>Sudah dibaca '+fmt(us.filter(x=>x.r).length)+' dari '+fmt(us.length)+' user</b>'
+    +us.map(x=>'<div class="row"><div class="rm"><b>'+esc(uName(x.u))+'</b></div>'+(x.r?'<span class="badge rc">Dibaca '+esc(fmtTime(x.r.at))+'</span>':'<span class="badge pick">Belum dibaca</span>')+'</div>').join('');
+}
+$('#msgEx').addEventListener('click',()=>{$('#msgText').value='Sebelum STO: barang LEBIH dikasih keluar dari lokasi.';$('#msgText').focus();});
+$('#msgSend').addEventListener('click',async()=>{
+  if(!isAdmin())return;
+  const text=$('#msgText').value.trim();if(!text){toast('Tulis pesannya dulu.');return;}
+  const at=Date.now(),old=Array.from(D.msgRead.keys());
+  msgSeen=at+'~'+me; /* pengirim tidak perlu melihat popup sendiri */
+  if(await safe(async()=>{
+    await store.set('pesanread',at+'~'+me,{at:at});
+    await store.set('meta','pesan',{on:true,text:text,by:userName(),at:at});
+  })){toast('Pesan terkirim ke semua user');await safe(()=>delAll('pesanread',old));}
+});
+$('#msgOff').addEventListener('click',async()=>{
+  const m=msgNow();if(!m||!isAdmin())return;
+  if(!await ask('Matikan pesan ini? Pesan hilang dari layar semua user.','Matikan',true))return;
+  if(await safe(()=>store.set('meta','pesan',Object.assign({},m,{on:false}))))toast('Pesan dimatikan');
+});
 
 /* ---------- REPORT PER PIC ---------- */
 let rppWho=null,rppLimit=60;
@@ -3001,6 +3075,7 @@ async function boot(){
   store.listen('mv',m=>{MV.rebuild(m);MVI=new Map();MV.list.forEach(x=>{const k=keyOf(x.p);if(!MVI.has(k))MVI.set(k,[]);MVI.get(k).push(x);});onData();},bad);
   store.listen('locs',(m,fc)=>{D.locs=m;if(!fc)got.locs=true;onData();},bad);
   store.listen('hist',(m,fc)=>{D.hist=m;if(!fc)got.hist=true;onData();},bad);
+  store.listen('pesanread',m=>{D.msgRead=m;msgLoaded=true;onData();},bad);
   store.listen('lokdone',m=>{D.lokdone=m;onData();},bad);
   store.listen('meta',(m,fc)=>{
     D.meta=m;if(!fc)got.meta=true;
