@@ -1918,12 +1918,62 @@ function noteSheet(k){
 /* ---------- REPORT ---------- */
 const repPn=a=>D.users.has(a)?uName(a):'';
 const fmtFull=t=>{try{return new Date(t).toLocaleString('id-ID',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}};
+const repNoteBtn=(k,nt,label)=>'<button class="btn sm" type="button" data-note="'+esc(k)+'" style="margin-top:8px">'+esc(label||'Catatan')+((nt||[]).length?' ('+fmt(nt.length)+')':'')+'</button>';
+/* ---------- ANALISA OTOMATIS: selisih dikelompokkan per part number, lalu dicocokkan antar lokasi ---------- */
+const ANA=[['cocok','Salah lokasi (cocok)'],['sebagian','Cocok sebagian'],['lebih','Lebih saja'],['kurang','Kurang saja']];
+let anaF='all';
+const locTxt=r=>r.l||'(tanpa lokasi)';
+const anaKey=r=>keyOf(r.p)+'|'+norm(r.w); /* beda WH tidak digabung */
+function analyze(rows,allRows){
+  const g=new Map();
+  rows.forEach(r=>{if(r.st!=='plus'&&r.st!=='minus')return;const k=anaKey(r);if(!g.has(k))g.set(k,{p:r.p,d:r.d,w:r.w||'',plus:[],minus:[]});g.get(k)[r.st].push(r);});
+  const other=new Map();allRows.forEach(r=>{if(r.st==='pending'){const k=anaKey(r);if(!other.has(k))other.set(k,[]);other.get(k).push(r);}});
+  return Array.from(g.entries()).map(([k,o])=>{
+    const sp=round(o.plus.reduce((t,r)=>t+r.diff,0)),sm=round(-o.minus.reduce((t,r)=>t+r.diff,0)),net=round(sp-sm);
+    const cat=sp&&sm?(net===0?'cocok':'sebagian'):sp?'lebih':'kurang';
+    const P=o.plus.map(r=>({r:r,q:r.diff})),Mn=o.minus.map(r=>({r:r,q:-r.diff})),tips=[];
+    P.forEach(a=>Mn.forEach(b=>{if(!a.q||!b.q)return;const q=Math.min(a.q,b.q);a.q=round(a.q-q);b.q=round(b.q-q);tips.push('Pindah fisik '+fmt(q)+' pcs: '+locTxt(a.r)+' → '+locTxt(b.r));}));
+    const sisa=Math.abs(net),mine=o.plus.concat(o.minus),nt=mine.reduce((a,r)=>a.concat(r.nt||[]),[]),nq=round(nt.reduce((t,x)=>t+(Number(x.q)||0),0));
+    if(net>0)tips.push('Lebih '+fmt(sisa)+': cek barang masuk / DO / salah part');
+    if(net<0)tips.push('Kurang '+fmt(sisa)+': cek barang keluar / penerimaan / salah kirim');
+    if(nt.length&&net)tips.push(nq===sisa?'Catatan pas ✓':'Catatan '+fmt(nq)+' dari '+fmt(sisa));
+    const nr=mine.filter(r=>r.rec===null||r.rec===undefined);
+    if(nr.length)tips.push('Belum recount: '+nr.map(locTxt).join(', '));
+    const ot=net?other.get(k)||[]:[];
+    if(ot.length)tips.push('Belum dihitung: '+ot.slice(0,4).map(locTxt).join(', ')+(ot.length>4?' +'+(ot.length-4):''));
+    return {p:o.p,d:o.d,w:o.w,cat:cat,sp:sp,sm:sm,net:net,tips:tips,rows:mine};
+  }).sort((a,b)=>ANA.findIndex(x=>x[0]===a.cat)-ANA.findIndex(x=>x[0]===b.cat)||(b.sp+b.sm)-(a.sp+a.sm));
+}
+const runAna=()=>analyze(buildReport(),buildReport(true,true));
+function renderAna(box,q){
+  const all=runAna(),n=c=>all.filter(x=>x.cat===c).length;
+  let list=anaF==='all'?all:all.filter(x=>x.cat===anaF);
+  if(q)list=list.filter(r=>norm(r.p).includes(q)||norm(r.d).includes(q));
+  const head='<div class="note small"><b>'+fmt(all.length)+' part selisih</b> (dipisah per WH). Cek fisik dulu sebelum ubah sistem.</div>'
+    +'<div class="seg">'+[['all','Semua']].concat(ANA).map(a=>'<button type="button" data-af="'+a[0]+'" aria-pressed="'+(anaF===a[0])+'">'+a[1]+' ('+fmt(a[0]==='all'?all.length:n(a[0]))+')</button>').join('')+'</div>'
+    +(all.length?'<button class="btn block" type="button" id="anaX">Ekspor analisa ke Excel</button>':'');
+  const show=list.slice(0,repLimit);
+  box.innerHTML=head+(show.length?show.map(x=>'<div class="row"><div class="rm">'+pnLink(x.p)+' <span class="badge '+(x.cat==='cocok'?'pack':'pick')+'">'+ANA.find(a=>a[0]===x.cat)[1]+'</span>'+(x.w?' <span class="badge rc">'+esc(x.w)+'</span>':'')+'<div class="ds">'+esc(x.d||'')+'</div>'
+      +'<div class="meta">'+x.rows.map(r=>'<span>'+esc(locTxt(r))+': <b class="diff '+r.st+'" style="font-size:inherit">'+sgn(r.diff)+'</b></span>').join('')+'</div>'
+      +'<div class="small" style="margin-top:6px">'+x.tips.map(t=>'<div>'+esc(t)+'</div>').join('')+'</div>'
+      +x.rows.map(r=>noteHTML(r.nt)).join('')
+      +'<div class="tools">'+x.rows.map(r=>repNoteBtn(r.key,r.nt,'📝 '+(x.rows.length>1?locTxt(r):'Catatan'))).join('')+'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(x.p)+'" style="margin-top:8px">Telusuri</button></div>'
+      +'</div><div class="dcol"><small>Sisa</small><span class="diff '+(x.net>0?'plus':x.net<0?'minus':'ok')+'">'+(x.net?sgn(x.net):'0')+'</span></div></div>').join(''):empty(all.length?'Tidak ada part di kelompok ini.':'Belum ada selisih untuk dianalisa.'))
+    +(list.length>show.length?'<button class="btn block" type="button" id="repMore">Tampilkan lebih banyak ('+fmt(list.length-show.length)+' lagi)</button>':'');
+}
+function exportAna(){
+  if(typeof XLSX==='undefined'){toast('Pembaca Excel belum termuat. Muat ulang halaman.');return;}
+  const body=runAna().map(x=>[x.p,x.d,ANA.find(a=>a[0]===x.cat)[1],x.sp,x.sm?-x.sm:0,x.net,x.rows.map(r=>locTxt(r)+' '+sgn(r.diff)).join('; '),x.tips.join('; '),x.w]);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,sheetOf([['Part Number','Deskripsi','Hasil Analisa','Qty Plus','Qty Minus','Sisa Selisih','Lokasi Selisih','Saran','WH']].concat(body),[24,40,22,10,10,12,40,80,8]),'Analisa Selisih');
+  saveXlsx(wb,'analisa-selisih-'+new Date().toISOString().slice(0,10)+'.xlsx');
+}
 function repRowHTML(r,pn){
   const pic=r.a?pn(r.a):'';
   const meta=(r.l||pic||r.cb||r.su)?'<div class="meta">'+(r.w?'<span>WH '+esc(r.w)+'</span>':'')+(r.l?'<span>Lokasi '+esc(r.l)+'</span>':'')+(pic?'<span>PIC '+esc(pic)+'</span>':'')+(r.cb?'<span>Dihitung oleh '+esc(r.cb)+'</span>':'')+(r.rb?'<span>Recount oleh '+esc(r.rb)+'</span>':'')+(r.su?'<span>Stok awal '+fmt(r.s0)+' → stok recount '+fmt(r.sys)+'</span>':'')+'</div>':'';
   const v=x=>x===null||x===undefined?'-':fmt(x);
   return '<div class="row"><div class="rm">'+pnLink(r.p)+(r.rec!==null&&r.rec!==undefined?' <span class="badge rc">Recount'+(r.rn>1?' ke-'+r.rn:'')+'</span>':'')+(r.ok?' <span class="badge pack">OK admin</span>':'')+'<div class="ds">'+(esc(r.d)||'<i>tanpa deskripsi</i>')+'</div>'+meta+(r.rh&&r.rh.length>1?'<div class="meta">'+r.rh.map(x=>'<span>Recount '+x.n+': '+fmt(x.q)+'</span>').join('')+'</div>':'')+noteHTML(r.nt)+(r.ok&&r.key&&isAdmin()?'<button class="btn sm" type="button" data-unok="'+encodeURIComponent(r.key)+'" style="margin-top:8px">Batalkan OK (kembalikan ke Recount)</button>':'')
-    +'<div class="grid4"><span>Stok<b>'+fmt(r.sys)+'</b></span><span>Hitung 1<b>'+v(r.c1)+'</b></span><span>Recount<b>'+v(r.rec)+'</b></span><span>Akhir<b>'+v(r.fin)+'</b></span></div>'+((r.st==='plus'||r.st==='minus')?'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(r.p)+'">Telusuri selisih</button>':'')+'</div>'
+    +'<div class="grid4"><span>Stok<b>'+fmt(r.sys)+'</b></span><span>Hitung 1<b>'+v(r.c1)+'</b></span><span>Recount<b>'+v(r.rec)+'</b></span><span>Akhir<b>'+v(r.fin)+'</b></span></div>'+((r.st==='plus'||r.st==='minus')?'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(r.p)+'">Telusuri selisih</button>':'')+(r.key?repNoteBtn(r.key,r.nt):'')+'</div>'
     +'<div class="dcol"><small>Selisih</small><span class="diff '+r.st+'">'+(r.st==='pending'?'Belum':r.st==='ok'?'0':sgn(r.diff))+'</span></div></div>';
 }
 const dayKey=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());};
@@ -1976,8 +2026,10 @@ function splitGroups(rows){const g={plus:[],minus:[],ok:[],pending:[]};rows.forE
 function renderRep(){
   const rows=buildReport(),g=splitGroups(rows);
   $('#repTiles').innerHTML=tilesHTML(summarize(rows));
-  $('#repTabs').innerHTML=GROUPS.map(x=>'<button type="button" data-g="'+x[0]+'" aria-pressed="'+(repTab===x[0])+'">'+x[1]+' ('+fmt(g[x[0]].length)+')</button>').join('');
-  const q=norm($('#repQ').value);let list=sortGroup(g[repTab].slice(),repTab);
+  $('#repTabs').innerHTML='<button type="button" data-g="ana" aria-pressed="'+(repTab==='ana')+'">🔍 Analisa otomatis</button>'+GROUPS.map(x=>'<button type="button" data-g="'+x[0]+'" aria-pressed="'+(repTab===x[0])+'">'+x[1]+' ('+fmt(g[x[0]].length)+')</button>').join('');
+  const q=norm($('#repQ').value);
+  if(repTab==='ana'){renderAna($('#repList'),q);return;}
+  let list=sortGroup(g[repTab].slice(),repTab);
   if(q)list=list.filter(r=>norm(r.p).includes(q)||norm(r.d).includes(q));
   const box=$('#repList');
   if(!list.length){box.innerHTML=empty(!rows.length?'Belum ada data. Isi database dan mulai hitung.':'Tidak ada part di kelompok ini.');return;}
@@ -1987,7 +2039,12 @@ function renderRep(){
 }
 $('#repTabs').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){repTab=b.dataset.g;repLimit=60;renderRep();}});
 $('#repQ').addEventListener('input',()=>{repLimit=60;renderRep();});
-$('#repList').addEventListener('click',e=>{if(e.target.closest('#repMore')){repLimit+=60;renderRep();}});
+$('#repList').addEventListener('click',e=>{
+  if(e.target.closest('#repMore')){repLimit+=60;renderRep();return;}
+  const nb=e.target.closest('[data-note]');if(nb){noteSheet(nb.dataset.note);return;}
+  const af=e.target.closest('[data-af]');if(af){anaF=af.dataset.af;repLimit=60;renderRep();return;}
+  if(e.target.closest('#anaX'))exportAna();
+});
 function reportWB(rows,pn,titleRows){
   const g=splitGroups(rows),S=summarize(rows);
   const head=['Part Number','Deskripsi','Qty Stok Sistem','Hitung 1','Recount','Hitung Akhir','Selisih','WH','Lokasi','PIC','Penghitung','Recount oleh','Qty Stok Awal','No Delivery','Qty Delivery','Nama Dealer','Tgl Dokumen','Recount Terakhir Ke','OK Admin'];
@@ -2942,8 +2999,8 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120901;
-const WHATS_NEW=['<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const APP_VER=2026120903;
+const WHATS_NEW=['<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
 $('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
