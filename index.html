@@ -381,7 +381,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
       <div class="tiles" id="repTiles"></div>
       <button id="repWipe" class="btn dan block" type="button" hidden>Hapus semua data</button>
       <div id="repScope" class="note small" hidden></div>
-      <div class="note small">Selisih = qty hitung fisik − qty stok sistem. Bila sudah di-recount, hasil recount dipakai sebagai hitung fisik. Part yang belum dihitung tidak masuk selisih. Bila part ada di menu Stok Recount, qty dari sana dipakai sebagai qty stok sistem.</div>
+      <div class="note small">Selisih = qty hitung fisik − qty stok sistem. Bila sudah di-recount, hasil recount dipakai sebagai hitung fisik. Part yang belum dihitung tidak masuk selisih. Qty delivery di Catatan mengurangi selisih: kalau pas, part jadi Sesuai. Bila part ada di menu Stok Recount, qty dari sana dipakai sebagai qty stok sistem.</div>
       <button id="repExport" class="btn pri block" type="button"><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Ekspor ke Excel</button>
       <div class="seg" id="repTabs" role="group" aria-label="Kelompok laporan"></div>
       <input id="repQ" type="search" placeholder="Cari di laporan" aria-label="Cari di laporan">
@@ -779,6 +779,17 @@ function pullTag(k){
   const f=rcPull().from.get(k);if(!f)return '';
   return '<div class="meta"><span class="badge rc">Ditarik</span><span>part ini selisih di lokasi '+esc(f.slice(0,3).join(', '))+(f.length>3?' +'+(f.length-3)+' lagi':'')+'</span></div>';
 }
+/* Report: qty delivery di catatan menutup selisih. Pas = Sesuai, tidak pas = sisanya yang jadi selisih.
+   Menu Hitung dan Recount tetap memakai selisih hitungan asli. */
+function adjDN(rows){
+  rows.forEach(r=>{
+    if(r.st!=='plus'&&r.st!=='minus')return;
+    const q=round((r.nt||[]).reduce((t,x)=>t+Math.abs(Number(x.q)||0),0));if(!q)return;
+    r.raw=r.diff;r.dn=q;r.diff=round(r.diff<0?r.diff+q:r.diff-q);r.st=r.diff>0?'plus':r.diff<0?'minus':'ok';
+  });
+  return rows;
+}
+const repRows=(inc,all)=>adjDN(buildReport(inc,all));
 /* satu baris laporan per part. Hitung akhir = recount bila ada, kalau tidak hitungan pertama. Selisih = hitung akhir - stok sistem */
 function buildReport(inc,all){
   const rows=[];const seen=new Set();
@@ -1941,10 +1952,10 @@ function analyze(rows,allRows){
     const cat=sp&&sm?(net===0?'cocok':'sebagian'):sp?'lebih':'kurang';
     const P=o.plus.map(r=>({r:r,q:r.diff})),Mn=o.minus.map(r=>({r:r,q:-r.diff})),tips=[];
     P.forEach(a=>Mn.forEach(b=>{if(!a.q||!b.q)return;const q=Math.min(a.q,b.q);a.q=round(a.q-q);b.q=round(b.q-q);tips.push('Pindah fisik '+fmt(q)+' pcs: '+locTxt(a.r)+' → '+locTxt(b.r));}));
-    const sisa=Math.abs(net),mine=o.plus.concat(o.minus),nt=mine.reduce((a,r)=>a.concat(r.nt||[]),[]),nq=round(nt.reduce((t,x)=>t+(Number(x.q)||0),0));
+    const sisa=Math.abs(net),mine=o.plus.concat(o.minus);
     if(net>0)tips.push('Lebih '+fmt(sisa)+': cek barang masuk / DO / salah part');
     if(net<0)tips.push('Kurang '+fmt(sisa)+': cek barang keluar / penerimaan / salah kirim');
-    if(nt.length&&net)tips.push(nq===sisa?'Catatan pas ✓':'Catatan '+fmt(nq)+' dari '+fmt(sisa));
+    mine.forEach(r=>{if(r.dn)tips.push(locTxt(r)+': sudah dikurangi delivery '+fmt(r.dn)+' (awal '+sgn(r.raw)+')');});
     const nr=mine.filter(r=>r.rec===null||r.rec===undefined);
     if(nr.length)tips.push('Belum recount: '+nr.map(locTxt).join(', '));
     const ot=net?other.get(k)||[]:[];
@@ -1952,7 +1963,7 @@ function analyze(rows,allRows){
     return {id:k,p:o.p,d:o.d,w:o.w,cat:cat,sp:sp,sm:sm,net:net,tips:tips,rows:mine};
   }).sort((a,b)=>ANA.findIndex(x=>x[0]===a.cat)-ANA.findIndex(x=>x[0]===b.cat)||(b.sp+b.sm)-(a.sp+a.sm));
 }
-const runAna=()=>analyze(buildReport(),buildReport(true,true));
+const runAna=()=>analyze(repRows(),repRows(true,true));
 function renderAna(box,q){
   const every=runAna(),done=every.filter(anaDone),all=every.filter(x=>!anaDone(x)),n=c=>all.filter(x=>x.cat===c).length;
   let list=anaF==='done'?done:anaF==='all'?all:all.filter(x=>x.cat===anaF);
@@ -1981,7 +1992,7 @@ function repRowHTML(r,pn){
   const pic=r.a?pn(r.a):'';
   const meta=(r.l||pic||r.cb||r.su)?'<div class="meta">'+(r.w?'<span>WH '+esc(r.w)+'</span>':'')+(r.l?'<span>Lokasi '+esc(r.l)+'</span>':'')+(pic?'<span>PIC '+esc(pic)+'</span>':'')+(r.cb?'<span>Dihitung oleh '+esc(r.cb)+'</span>':'')+(r.rb?'<span>Recount oleh '+esc(r.rb)+'</span>':'')+(r.su?'<span>Stok awal '+fmt(r.s0)+' → stok recount '+fmt(r.sys)+'</span>':'')+'</div>':'';
   const v=x=>x===null||x===undefined?'-':fmt(x);
-  return '<div class="row"><div class="rm">'+pnLink(r.p)+(r.rec!==null&&r.rec!==undefined?' <span class="badge rc">Recount'+(r.rn>1?' ke-'+r.rn:'')+'</span>':'')+(r.ok?' <span class="badge pack">OK admin</span>':'')+'<div class="ds">'+(esc(r.d)||'<i>tanpa deskripsi</i>')+'</div>'+meta+(r.rh&&r.rh.length>1?'<div class="meta">'+r.rh.map(x=>'<span>Recount '+x.n+': '+fmt(x.q)+'</span>').join('')+'</div>':'')+noteHTML(r.nt)+(r.ok&&r.key&&isAdmin()?'<button class="btn sm" type="button" data-unok="'+encodeURIComponent(r.key)+'" style="margin-top:8px">Batalkan OK (kembalikan ke Recount)</button>':'')
+  return '<div class="row"><div class="rm">'+pnLink(r.p)+(r.rec!==null&&r.rec!==undefined?' <span class="badge rc">Recount'+(r.rn>1?' ke-'+r.rn:'')+'</span>':'')+(r.ok?' <span class="badge pack">OK admin</span>':'')+'<div class="ds">'+(esc(r.d)||'<i>tanpa deskripsi</i>')+'</div>'+meta+(r.rh&&r.rh.length>1?'<div class="meta">'+r.rh.map(x=>'<span>Recount '+x.n+': '+fmt(x.q)+'</span>').join('')+'</div>':'')+noteHTML(r.nt)+(r.dn?'<div class="meta"><span>Selisih hitung '+sgn(r.raw)+' · delivery '+fmt(r.dn)+' · '+(r.diff?'sisa '+sgn(r.diff):'sudah sesuai')+'</span></div>':'')+(r.ok&&r.key&&isAdmin()?'<button class="btn sm" type="button" data-unok="'+encodeURIComponent(r.key)+'" style="margin-top:8px">Batalkan OK (kembalikan ke Recount)</button>':'')
     +'<div class="grid4"><span>Stok<b>'+fmt(r.sys)+'</b></span><span>Hitung 1<b>'+v(r.c1)+'</b></span><span>Recount<b>'+v(r.rec)+'</b></span><span>Akhir<b>'+v(r.fin)+'</b></span></div>'+((r.st==='plus'||r.st==='minus')?'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(r.p)+'">Telusuri selisih</button>':'')+(r.key?repNoteBtn(r.key,r.nt):'')+'</div>'
     +'<div class="dcol"><small>Selisih</small><span class="diff '+r.st+'">'+(r.st==='pending'?'Belum':r.st==='ok'?'0':sgn(r.diff))+'</span></div></div>';
 }
@@ -1993,7 +2004,7 @@ function mvFor(p){
   return out;
 }
 function traceSheet(p,hist){
-  const H=hist?D.hist.get(hisSel):null,k=keyOf(p),rows=(hist&&hisRows?hisRows:buildReport(true,true)).filter(r=>keyOf(r.p)===k);
+  const H=hist?D.hist.get(hisSel):null,k=keyOf(p),rows=(hist&&hisRows?hisRows:repRows(true,true)).filter(r=>keyOf(r.p)===k);
   const lim=H?dayKey(H.at):'';const mv=mvFor(p).filter(x=>!lim||!x.t||x.t<=lim).sort((a,b)=>(b.t||'').localeCompare(a.t||''));
   const dt=t=>t?t.slice(8)+'/'+t.slice(5,7)+'/'+t.slice(0,4):'-',v=x=>x==null?'-':fmt(x);
   const locH=rows.length?'<table class="tr"><tr><th>Lokasi</th><th>Stok</th><th>Hitung</th><th>Penghitung</th><th>Selisih</th></tr>'+rows.map(r=>'<tr><td>'+esc(r.l||'(tanpa lokasi)')+(r.w?'<div class="small muted">WH '+esc(r.w)+'</div>':'')+(r.out?'<div class="small muted">di luar STO</div>':!hist&&rcPull().set.has(r.key)?'<div><span class="badge rc">Ditarik</span></div>':'')+'</td><td>'+fmt(r.sys)+'</td><td>'+v(r.fin)+'</td><td>'+esc(r.cb||'-')+'</td><td><span class="diff '+r.st+'">'+(r.st==='pending'?(r.out?'-':'Belum'):r.st==='ok'?'0':sgn(r.diff))+'</span></td></tr>').join('')+'</table>':'<div class="muted small">Part tidak ada di database.</div>';
@@ -2033,7 +2044,7 @@ function sortGroup(list,tab){
 }
 function splitGroups(rows){const g={plus:[],minus:[],ok:[],pending:[]};rows.forEach(r=>g[r.st].push(r));return g;}
 function renderRep(){
-  const rows=buildReport(),g=splitGroups(rows);
+  const rows=repRows(),g=splitGroups(rows);
   $('#repTiles').innerHTML=tilesHTML(summarize(rows));
   $('#repTabs').innerHTML='<button type="button" data-g="ana" aria-pressed="'+(repTab==='ana')+'">🔍 Analisa otomatis</button>'+GROUPS.map(x=>'<button type="button" data-g="'+x[0]+'" aria-pressed="'+(repTab===x[0])+'">'+x[1]+' ('+fmt(g[x[0]].length)+')</button>').join('');
   const q=norm($('#repQ').value);
@@ -2059,10 +2070,10 @@ $('#repList').addEventListener('click',e=>{
 });
 function reportWB(rows,pn,titleRows){
   const g=splitGroups(rows),S=summarize(rows);
-  const head=['Part Number','Deskripsi','Qty Stok Sistem','Hitung 1','Recount','Hitung Akhir','Selisih','WH','Lokasi','PIC','Penghitung','Recount oleh','Qty Stok Awal','No Delivery','Qty Delivery','Nama Dealer','Tgl Dokumen','Recount Terakhir Ke','OK Admin'];
+  const head=['Part Number','Deskripsi','Qty Stok Sistem','Hitung 1','Recount','Hitung Akhir','Selisih','WH','Lokasi','PIC','Penghitung','Recount oleh','Qty Stok Awal','No Delivery','Qty Delivery','Nama Dealer','Tgl Dokumen','Recount Terakhir Ke','OK Admin','Selisih Sebelum Delivery'];
   const cell=x=>x===null||x===undefined?'':x;
-  const body=a=>a.map(r=>[r.p,r.d,r.sys,cell(r.c1),cell(r.rec),cell(r.fin),cell(r.diff),r.w||'',r.l||'',r.a?pn(r.a):'',r.cb||'',r.rb||'',r.su?r.s0:''].concat(noteCols(r.nt)).concat([r.rn||'',r.ok?'Ya':'']));
-  const W=[24,44,14,10,10,12,10,8,14,18,18,18,14,18,12,22,14,12,10];
+  const body=a=>a.map(r=>[r.p,r.d,r.sys,cell(r.c1),cell(r.rec),cell(r.fin),cell(r.diff),r.w||'',r.l||'',r.a?pn(r.a):'',r.cb||'',r.rb||'',r.su?r.s0:''].concat(noteCols(r.nt)).concat([r.rn||'',r.ok?'Ya':'',r.dn?r.raw:'']));
+  const W=[24,44,14,10,10,12,10,8,14,18,18,18,14,18,12,22,14,12,10,22];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,sheetOf(titleRows.concat([[],
     ['Total part',S.tot],['Sudah dihitung',S.done],['Belum dihitung',S.pend],
@@ -2081,7 +2092,7 @@ function reportWB(rows,pn,titleRows){
 }
 $('#repExport').addEventListener('click',()=>{
   if(typeof XLSX==='undefined'){toast('Pembaca Excel belum termuat. Muat ulang halaman.');return;}
-  const wb=reportWB(buildReport(),repPn,[['Laporan Stok Opname'],['Diekspor',new Date().toLocaleString('id-ID')],['Oleh',userName()]]);
+  const wb=reportWB(repRows(),repPn,[['Laporan Stok Opname'],['Diekspor',new Date().toLocaleString('id-ID')],['Oleh',userName()]]);
   saveXlsx(wb,'laporan-stok-opname-'+new Date().toISOString().slice(0,10)+'.xlsx');
 });
 
@@ -2106,7 +2117,7 @@ async function saveSnapshot(name,startAt,rep,S){
   }catch(e){console.error(e);}
 }
 function newOpnameSheet(){
-  const rep=buildReport(),S=summarize(rep),st=D.meta.get('state')||{};
+  const rep=repRows(),S=summarize(rep),st=D.meta.get('state')||{};
   const def='STO '+new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'})+(scopeMode()?(scopeKind()==='loc'?' (STO lokasi)':' (part bergerak)'):'');
   const s=openSheet('<h2>Mulai opname baru</h2>'
     +(S.done?'<div>Hasil opname sekarang ('+fmt(S.done)+' dari '+fmt(S.tot)+' part dihitung) disimpan dulu ke <b>Riwayat</b>, lalu semua part kembali berstatus belum dihitung.</div><label class="f">Nama opname<input id="oN" type="text" value="'+esc(def)+'"></label>'
@@ -2137,7 +2148,7 @@ function renderHis(){
   if(hisSel)renderHisDetail();else renderHisList();
 }
 function renderHisList(){
-  const rep=buildReport(),S=summarize(rep),st=D.meta.get('state')||{};
+  const rep=repRows(),S=summarize(rep),st=D.meta.get('state')||{};
   $('#hisLive').innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><b>Opname berjalan</b><span class="mono small">'+fmt(S.done)+' / '+fmt(S.tot)+'</span></div>'
     +'<div class="bar"><i style="width:'+(S.tot?Math.round(S.done/S.tot*100):0)+'%"></i></div>'
     +'<div class="small muted">'+(st.at?'Dimulai '+esc(fmtTime(st.at))+(st.by?' oleh '+esc(st.by):'')+'. ':'')+fmt(S.plus)+' selisih plus, '+fmt(S.minus)+' selisih minus, '+fmt(S.ok)+' sesuai. Detail ada di menu Report.</div>'
@@ -3011,8 +3022,8 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120904;
-const WHATS_NEW=['<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const APP_VER=2026120905;
+const WHATS_NEW=['<b>Report</b>: qty delivery di Catatan otomatis mengurangi selisih.','<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
 $('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
@@ -3078,7 +3089,7 @@ $('#msgOff').addEventListener('click',async()=>{
 let rppWho=null,rppLimit=60;
 function rppData(){
   const by=new Map();
-  buildReport().forEach(r=>{const k=r.a||'__none';if(!by.has(k))by.set(k,[]);by.get(k).push(r);});
+  repRows().forEach(r=>{const k=r.a||'__none';if(!by.has(k))by.set(k,[]);by.get(k).push(r);});
   return by;
 }
 const picName=k=>k==='__none'?'Belum ada PIC':uName(k);
@@ -3140,7 +3151,7 @@ function rppCanvases(){
       if(r.sub)txt(r.sub,250,y+61,18,'#5b6b67',false,'l',560);
       y+=rh;
     });
-    txt('Selisih = hasil hitung akhir − stok sistem',40,H-28,18,'#5b6b67');
+    txt('Selisih = hitung akhir − stok sistem, sudah dikurangi qty delivery di catatan',40,H-28,18,'#5b6b67');
     out.push(c);
   }
   return out;
