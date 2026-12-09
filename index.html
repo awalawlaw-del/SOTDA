@@ -651,11 +651,25 @@ const WHS=['H50','H5A','H5B'];
 const wkey=w=>norm(w)||'_';
 function whDesc(){const wc=(D.meta.get('state')||{}).whCfg||{},q=(Object.values(wc).find(c=>c.q)||{}).q;return (q?(q.mode==='bagi'?'Saling bantu, dibagi rata ke '+fmt((q.users||[]).length)+' PIC · ':'Jatah '+fmt(q.n)+(q.mode==='part'?' part number':' lorong')+' per PIC · '):'')+Object.keys(wc).filter(w=>wc[w].m!=='off').map(w=>(w==='_'?'Tanpa WH':w)+': '+(wc[w].m==='all'?'semua stok':fmt((wc[w].locs||[]).length)+' lokasi')).join(' · ')||'belum ada yang dipilih';}
 function scopeMode(){return scopeKind()!=='full';}
+/* satu opname bisa berisi beberapa tugas sekaligus (STO lokasi dan barang bergerak) */
+const locOn=()=>scopeKind()==='loc'||(scopeMode()&&!!(D.meta.get('state')||{}).hasLoc);
+const mvOn=()=>scopeKind()==='moved'||(scopeMode()&&!!(D.meta.get('state')||{}).hasMv);
+const gabung=()=>locOn()&&mvOn();
+const mvList=()=>!mvOn()?new Set():new Set(D.scopeFull&&D.scopeFull.size?D.scopeFull:scopeKind()==='moved'?D.scopeSet:[]);
+function mergeCfg(a,b){
+  const out={};
+  new Set(Object.keys(a).concat(Object.keys(b))).forEach(w=>{
+    const x=a[w]||{m:'off'},y=b[w]||{m:'off'};
+    out[w]={m:x.m==='all'||y.m==='all'?'all':x.m==='loc'||y.m==='loc'?'loc':'off',locs:Array.from(new Set((x.m==='off'?[]:x.locs||[]).concat(y.m==='off'?[]:y.locs||[])))};
+  });
+  return out;
+}
+const addBox=id=>scopeMode()?'<div class="panel" style="border:2px solid var(--accent)"><div class="radio"><label><input type="checkbox" id="'+id+'" checked><b>Tambahkan ke STO yang sedang berjalan</b></label></div><div class="small muted">Sekarang ada '+fmt(D.scopeSet.size)+' part di daftar STO. Kalau dicentang, tugas lama tetap ada dan pilihan baru ditambahkan. Kalau tidak dicentang, daftar lama diganti.</div></div>':'';
 function inScope(k){return !scopeMode()||D.scopeSet.has(k);}
 function inRc(k){return inScope(k)||rcPull().set.has(k);}
 function scopeBanner(){
   const on=scopeMode();
-  const sk=scopeKind(),nl=((D.meta.get('state')||{}).scopeLocs||[]).length;const t=!on?'':sk==='loc'?'<b>STO LOKASI</b> ('+(((D.meta.get('state')||{}).whCfg)?whDesc():fmt(nl)+' lokasi')+'; '+fmt(D.scopeSet.size)+' part). Part di lokasi lain tidak ikut dihitung dan tidak masuk laporan.':'<b>MENU STO MOVE: hanya barang bergerak</b> ('+fmt(D.scopeSet.size)+' part di daftar). Part lain tidak ikut dihitung dan tidak masuk laporan.'+pctDesc();
+  const sk=scopeKind(),nl=((D.meta.get('state')||{}).scopeLocs||[]).length;const t=!on?'':gabung()?'<b>STO GABUNGAN</b> (lokasi '+esc(whDesc())+' + barang bergerak; '+fmt(D.scopeSet.size)+' part). Part di luar daftar tidak ikut dihitung dan tidak masuk laporan.':sk==='loc'?'<b>STO LOKASI</b> ('+(((D.meta.get('state')||{}).whCfg)?whDesc():fmt(nl)+' lokasi')+'; '+fmt(D.scopeSet.size)+' part). Part di lokasi lain tidak ikut dihitung dan tidak masuk laporan.':'<b>MENU STO MOVE: hanya barang bergerak</b> ('+fmt(D.scopeSet.size)+' part di daftar). Part lain tidak ikut dihitung dan tidak masuk laporan.'+pctDesc();
   ['dbScope','repScope'].forEach(i=>{const e=$('#'+i);e.hidden=!on;e.innerHTML=t;});
 }
 function passWho(v,p){
@@ -2016,7 +2030,7 @@ async function saveSnapshot(name,startAt,rep,S){
   try{
     await store.set('lokdone',old,{m:lm});
     /* ingatan part yang sudah dihitung lewat STO Lokasi, supaya STO berikutnya lanjut ke part lain */
-    if(scopeKind()==='loc'){
+    if(locOn()){
       const ks=rep.filter(r=>r.ca).map(r=>rk(r.p,r.l,r.w));
       for(let i=0;i*400<ks.length;i++)await store.set('lokdone',old+'_'+i,{i:ks.slice(i*400,(i+1)*400)});
     }
@@ -2300,18 +2314,19 @@ function applyPct(full,pc,mvList){
   });
   return out;
 }
-async function saveScope(mode,set,locs,wcfg,full,pct,share){
+async function saveScope(mode,set,locs,wcfg,full,pct,share,flags){
+  const fl=flags||{hasLoc:mode==='loc',hasMv:mode==='moved'};
   const col='scope-'+sid,arr=Array.from(set).sort(),fa=full?Array.from(full).sort():[],ids=new Set();
   const nCh=Math.max(Math.ceil(arr.length/400),Math.ceil(fa.length/400));
   for(let i=0;i<nCh;i++){const id='c'+String(i).padStart(4,'0');ids.add(id);const dat={k:arr.slice(i*400,(i+1)*400)};if(share)dat.u=dat.k.map(k=>share.get(k)||'');if(fa.length)dat.f=fa.slice(i*400,(i+1)*400);await store.set(col,id,dat);}
   for(const id of Array.from(D.scopeCh.keys()))if(!ids.has(id))await store.del(col,id);
-  await store.set('meta','state',Object.assign({},D.meta.get('state')||{},{scope:mode},locs?{scopeLocs:locs}:{},wcfg?{whCfg:wcfg}:{},{scopePct:pct||null}));
+  await store.set('meta','state',Object.assign({},D.meta.get('state')||{},{scope:mode},fl,locs?{scopeLocs:locs}:{},wcfg?{whCfg:wcfg}:{},{scopePct:pct||null}));
 }
 const loose=s=>norm(s).replace(/\.0+$/,'').replace(/[^A-Z0-9]/g,'').replace(/^0+(?=.)/,'');
 function looseIdx(){const m=new Map();MS.list.forEach(x=>{const k=loose(x.p);if(!k)return;if(!m.has(k))m.set(k,[]);m.get(k).push(x);});return m;}
 function scopeSheet(){
   const st=D.meta.get('state')||{};
-  const list=scopeKind()==='moved'?new Set(D.scopeFull&&D.scopeFull.size?D.scopeFull:D.scopeSet):new Set();let mvNew=[];
+  const list=mvList(),old0=new Set(list),upl=new Set();let mvNew=[];
   const pct0=st.scopePct||{},pv0=w=>{const v=Number(pct0[w]);return pct0[w]!=null&&isFinite(v)?v:100;};
   const kind0=scopeKind()==='full'?'full':'moved';
   const locStat=new Map();
@@ -2323,7 +2338,7 @@ function scopeSheet(){
    +'<div class="radio">'
    +'<label><input type="radio" name="scM" value="moved"'+(kind0==='moved'?' checked':'')+'>STO barang bergerak: part yang masuk atau keluar</label>'
    +'<label><input type="radio" name="scM" value="full"'+(kind0==='full'?' checked':'')+'>STO semua stok: semua part di database</label></div>'
-   +'<div id="scMv"><div class="small muted">Daftar sekarang: <b id="scN">'+fmt(list.size)+'</b> part. Upload barang masuk dan barang keluar di kotaknya masing-masing. Boleh lebih dari satu file, hasilnya ditambahkan ke daftar.</div>'
+   +'<div id="scMv">'+addBox('scAdd')+'<div class="small muted">Daftar barang bergerak: <b id="scN">'+fmt(list.size)+'</b> part. Upload barang masuk dan barang keluar di kotaknya masing-masing. Boleh lebih dari satu file, hasilnya ditambahkan ke daftar.</div>'
    +card('in','Barang Masuk','Receiving atau barang yang masuk ke gudang. Setelah file dibaca, pilih tanggalnya (otomatis kemarin).')
    +card('out','Barang Keluar','Barang yang keluar dari gudang. Setelah file dibaca, pilih tanggalnya (otomatis kemarin).')
    +'<div class="panel"><b>Persentase STO per gudang</b><div class="small muted">Atur berapa persen dari part yang diupload (barang masuk dan keluar) yang ikut di-STO. Kalau dikurangi, lokasi dengan part paling banyak dikurangi lebih dulu, jadi lokasi besar tidak mendominasi. Isi 100 untuk memakai semua part.</div>'
@@ -2445,10 +2460,10 @@ function scopeSheet(){
               /* cocokkan part + WH + bin; kalau tidak ada yang pas, longgarkan: WH saja, lalu bin saja, lalu semua baris part itu */
               const byW=wh?arr.filter(y=>norm(y.w)===wh):[],byL=norm(lc)?arr.filter(y=>norm(y.l)&&keyOf(y.l)===keyOf(lc)):[];
               let sl=byW.filter(y=>byL.indexOf(y)>=0);if(!sl.length)sl=byW;if(!sl.length)sl=byL;if(!sl.length)sl=arr;
-              sl.forEach(y=>{const k=ik(y);if(!list.has(k)){list.add(k);add++;}});}
+              sl.forEach(y=>{const k=ik(y);upl.add(k);if(!list.has(k)){list.add(k);add++;}});}
           }
         });
-        if(locs.size)MS.list.forEach(x=>{if(norm(x.l)&&(locs.has(keyOf(x.l)+'|'+norm(x.w))||locs.has(keyOf(x.l)+'|'))){const k=ik(x);if(!list.has(k)){list.add(k);add++;}}});
+        if(locs.size)MS.list.forEach(x=>{if(norm(x.l)&&(locs.has(keyOf(x.l)+'|'+norm(x.w))||locs.has(keyOf(x.l)+'|'))){const k=ik(x);upl.add(k);if(!list.has(k)){list.add(k);add++;}}});
         $('#scN',s).textContent=fmt(list.size);pvPct();m.hidden=true;
         const nDep=Array.from(list).filter(k=>{const it=M.byKey.get(k);return it&&isDepot(it.w);}).length,noPic=DEPOT_WH.filter(w=>nDep&&!picOf(w));
         const msg=fmt(add)+' part ditambahkan dari '+fname+(nDep?' ('+fmt(nDep)+' part depo H5A/H5B'+(noPic.length?', tapi PIC lokasi '+noPic.join(' dan ')+' belum diisi di menu PIC Lokasi':'')+')':'')+(miss?', '+fmt(miss)+' part tidak ada di database dilewati (contoh: '+missEx.join(', ')+')':'');
@@ -2466,6 +2481,17 @@ function scopeSheet(){
 
   $('#scGo',s).onclick=async()=>{
     const md=mode(),pc=md==='moved'?readPct():null;
+    if(md==='moved'&&($('#scAdd',s)||{}).checked&&scopeMode()){
+      if(!upl.size){$('#scErr',s).textContent='Belum ada file baru. Upload dulu, atau hilangkan centang "Tambahkan" untuk mengubah daftar lama.';return;}
+      const extra=applyPct(upl,pc,MV.list.concat(mvNew)),set=new Set(D.scopeSet),full=mvList(),before=set.size;
+      extra.forEach(k=>set.add(k));upl.forEach(k=>full.add(k));
+      const st0=D.meta.get('state')||{},hl=locOn(),pm=Object.assign({},st0.scopePct||{}),sh=D.share.size?new Map(D.share):null;
+      upl.forEach(k=>{const it=M.byKey.get(k),w=it&&norm(it.w);if(w&&pc[w]!=null)pm[w]=pc[w];});
+      closeSheet();
+      if(mvNew.length)await safe(()=>saveMv(mvNew));
+      if(await safe(()=>saveScope(hl?'loc':'moved',set,null,null,full,pm,sh,{hasLoc:hl,hasMv:true})))toast(fmt(set.size-before)+' part baru ditambahkan. Total '+fmt(set.size)+' part.');
+      return;
+    }
     if(md==='moved'&&!list.size){$('#scErr',s).textContent='Daftar masih kosong. Upload barang masuk atau barang keluar dulu.';return;}
     const set=md==='moved'?applyPct(list,pc,MV.list.concat(mvNew)):list,nUp=list.size;
     closeSheet();
@@ -2479,7 +2505,7 @@ $('#scopeBtn').addEventListener('click',scopeSheet);
 function renderLok(){
   const k=scopeKind();
   $('#lokInfo').innerHTML=k==='loc'
-    ?'<b>STO Lokasi aktif</b><div class="small muted">'+esc(whDesc())+' · '+fmt(D.scopeSet.size)+' part di daftar STO.</div>'
+    ?'<b>STO Lokasi aktif</b><div class="small muted">'+esc(whDesc())+(gabung()?' + barang bergerak':'')+' · '+fmt(D.scopeSet.size)+' part di daftar STO.</div>'
     :'<b>STO Lokasi belum aktif</b><div class="small muted">Mode sekarang: '+(k==='moved'?'STO barang bergerak':'STO semua stok')+'. Tekan Atur STO Lokasi untuk memakainya.</div>';
 }
 $('#lokExport').addEventListener('click',()=>{
@@ -2576,7 +2602,7 @@ function pickShare(rows,users){
 function lokSheet(){
   const LS=locStatus();
   const st=D.meta.get('state')||{};
-  const saved=scopeKind()==='loc'?(st.whCfg||{}):{};
+  const saved={}; /* STO berjalan: mulai dari pilihan kosong, yang lama tidak hilang */
   const groups=WHS.slice();if(MS.list.some(x=>!norm(x.w)))groups.push('');
   const sel={},stats={},cnt={};
   const hasSaved=Object.keys(saved).length>0;
@@ -2593,11 +2619,12 @@ function lokSheet(){
     +[['off','Tidak ikut STO'],['all','Semua stok di WH ini'],['loc','Pilih lokasi sendiri']].map(o=>'<label><input type="radio" name="lk_'+key+'" value="'+o[0]+'"'+(sel[key].m===o[0]?' checked':'')+'>'+o[1]+'</label>').join('')
     +'</div><div class="lkLoc" hidden><div class="panel"><b>Pilih cepat</b><div class="tools"><label class="f grow">Dari lokasi<input type="text" class="lkF" placeholder="contoh A1" autocapitalize="characters" autocorrect="off" spellcheck="false"></label><label class="f grow">Sampai<input type="text" class="lkT" placeholder="contoh A12" autocapitalize="characters" autocorrect="off" spellcheck="false"></label><label class="f grow">Persen<input type="text" class="lkP" inputmode="numeric" value="100"></label></div><input type="range" class="lkSl" min="5" max="100" step="5" value="100" aria-label="Geser persentase" style="width:100%;accent-color:var(--accent)"><div class="two"><button type="button" class="btn lkEvery">Semua lokasi</button><button type="button" class="btn pri lkAuto">Pilih lokasi</button></div><div class="small muted">Kosongkan Dari dan Sampai untuk seluruh WH. Tiap user mengambil persen yang sama dari jumlah part miliknya. Lokasi tidak dipecah, jadi angkanya bisa sedikit di atas atau di bawah persen.</div><div class="small lkR"></div></div><input type="search" class="lkS" placeholder="Cari lokasi" aria-label="Cari lokasi"><div class="tools"><button type="button" class="btn lkAll">Pilih semua yang tampil</button><button type="button" class="btn lkNone">Kosongkan pilihan</button></div><div class="small muted lkN"></div><div class="radio lkL" style="max-height:240px;overflow:auto"></div></div></div>';};
   const s=openSheet('<h2>STO Lokasi</h2><div class="small muted">Daftar part diambil dari Database Stok ('+fmt(MS.list.length)+' baris). Tentukan tiap WH: tidak ikut, semua stok, atau lokasi tertentu.</div>'
+    +addBox('lkAdd')
     +'<div class="panel"><b>Metode penentuan</b><div class="radio">'
     +[['manual','Pilih WH dan lokasi sendiri'],['part','Jatah part number per PIC (contoh: 50 part)'],['lorong','Jatah lorong per PIC (contoh: 1 lorong semua)'],['bagi','Saling bantu: rentang lokasi dibagi rata ke semua PIC']].map(o=>'<label><input type="radio" name="lkMt" value="'+o[0]+'"'+(q0.mode===o[0]?' checked':'')+'>'+o[1]+'</label>').join('')
     +'</div></div>'
     +'<div id="lkAutoBox" class="panel" hidden><b>WH yang ikut</b><div class="radio">'
-    +groups.map(g=>'<label><input type="checkbox" class="lkW" value="'+esc(wkey(g))+'"'+(!hasSaved||(saved[wkey(g)]&&saved[wkey(g)].m!=='off')?' checked':'')+'>'+esc(g||'Tanpa WH')+'</label>').join('')
+    +groups.map(g=>'<label><input type="checkbox" class="lkW" value="'+esc(wkey(g))+'"'+(!scopeMode()?' checked':'')+'>'+esc(g||'Tanpa WH')+'</label>').join('')
     +'</div><div id="lkBg"><div class="tools"><label class="f grow">Dari lokasi<input type="text" id="lkBf" placeholder="contoh A1" autocapitalize="characters" value="'+esc(q0.from||'')+'"></label><label class="f grow">Sampai<input type="text" id="lkBt" placeholder="contoh A14" autocapitalize="characters" value="'+esc(q0.to||'')+'"></label></div><b>PIC yang ikut</b><div class="radio">'
     +Array.from(D.users.keys()).sort().map(u=>'<label><input type="checkbox" class="lkU" value="'+esc(u)+'"'+((q0.users?q0.users.includes(u):isPic.has(u))?' checked':'')+'>'+esc(uName(u))+'</label>').join('')
     +'</div></div><label class="f" id="lkNw"><span id="lkNl"></span><input type="text" id="lkN" inputmode="numeric"></label>'
@@ -2606,7 +2633,7 @@ function lokSheet(){
     +'</select></label><div id="lkQp" class="small"></div></div>'
     +'<div id="lkMan">'+groups.map(panel).join('')+'</div>'
     +'<div id="lkSum" class="panel" hidden></div>'
-    +(D.counts.size?'<div class="radio"><label><input type="checkbox" id="lkKeep" checked>Part yang sudah dihitung di opname ini tetap masuk daftar dan Report</label></div>':'')
+    +(D.counts.size?'<div class="radio" id="lkKw"><label><input type="checkbox" id="lkKeep" checked>Part yang sudah dihitung di opname ini tetap masuk daftar dan Report</label></div>':'')
     +'<div id="lkErr" class="err" role="alert"></div><div class="two"><button id="lkNo" class="btn" type="button">Batal</button><button id="lkGo" class="btn pri" type="button">Simpan</button></div>');
   const box=key=>s.querySelector('[data-wh="'+key+'"]');
   const stTxt=k=>{const r=LS.get(k);if(!r)return '';return r.done>=r.tot?' · selesai':r.done?' · '+fmt(r.done)+'/'+fmt(r.tot)+' dihitung':r.last?' · terakhir '+tgl(r.last):' · belum pernah';};
@@ -2661,13 +2688,16 @@ function lokSheet(){
   groups.forEach(g=>render(wkey(g)));
   const mt=()=>s.querySelector('input[name="lkMt"]:checked').value;
   const whOn=()=>new Set(Array.from(s.querySelectorAll('.lkW:checked')).map(c=>c.value));
+  const adding=()=>!!($('#lkAdd',s)||{}).checked;
+  const fresh=x=>!adding()||!D.scopeSet.has(ik(x)); /* saat menambah, jatah diambil dari part yang belum ada di daftar */
+  const kw=()=>{const e=$('#lkKw',s);if(e)e.hidden=adding();};kw();
   const bagi=()=>{const f=$('#lkBf',s).value.trim(),t=$('#lkBt',s).value.trim(),w=whOn();
     if(!f&&!t)return null;
-    return pickShare(MS.list.filter(x=>w.has(wkey(x.w))&&inRange(x.l,f,t||(f?f:''))),Array.from(s.querySelectorAll('.lkU:checked')).map(c=>c.value));};
+    return pickShare(MS.list.filter(x=>fresh(x)&&w.has(wkey(x.w))&&inRange(x.l,f,t||(f?f:''))),Array.from(s.querySelectorAll('.lkU:checked')).map(c=>c.value));};
   const quota=()=>{const mode=mt(),n=parseQty($('#lkN',s).value),w=whOn();
     if(mode==='bagi')return bagi();
     if(n===null||n<1||n%1)return null;
-    return pickQuota(MS.list.filter(x=>w.has(wkey(x.w))),{mode:mode,n:n,rule:$('#lkRule',s).value});};
+    return pickQuota(MS.list.filter(x=>fresh(x)&&w.has(wkey(x.w))),{mode:mode,n:n,rule:$('#lkRule',s).value});};
   const preview=()=>{
     if(mt()==='manual')return;
     const r=quota(),e=$('#lkQp',s);
@@ -2685,7 +2715,7 @@ function lokSheet(){
     if(auto_){$('#lkSum',s).hidden=true;$('#lkBg',s).hidden=m!=='bagi';$('#lkNw',s).hidden=m==='bagi';$('#lkNl',s).textContent=m==='part'?'Jumlah part number per PIC':'Jumlah lorong per PIC';$('#lkN',s).value=num[m]||'';$('#lkRw',s).hidden=m!=='lorong';preview();}
     else groups.forEach(g=>render(wkey(g)));
   };
-  s.addEventListener('change',e=>{const t=e.target;if(t.name==='lkMt')method();else if(t.classList.contains('lkW')||t.classList.contains('lkU')||t.id==='lkRule')preview();});
+  s.addEventListener('change',e=>{const t=e.target;if(t.name==='lkMt')method();else if(t.id==='lkAdd'){kw();preview();}else if(t.classList.contains('lkW')||t.classList.contains('lkU')||t.id==='lkRule')preview();});
   ['#lkBf','#lkBt'].forEach(i=>$(i,s).addEventListener('input',preview));
   $('#lkN',s).addEventListener('input',e=>{num[mt()]=e.target.value;preview();});
   method();
@@ -2708,6 +2738,14 @@ function lokSheet(){
     });
     }
     if(!set.size){$('#lkErr',s).textContent='Belum ada part yang dipilih. Pilih "Semua stok" atau centang minimal satu lokasi.';return;}
+    if(adding()&&scopeMode()){
+      const all=new Set(D.scopeSet),before=all.size,sh=new Map(D.share);
+      set.forEach(k=>all.add(k));if(share)share.forEach((u,k)=>sh.set(k,u));
+      const st0=D.meta.get('state')||{},mv=mvOn(),wc=mergeCfg(locOn()?st0.whCfg||{}:{},cfg),full=mvList();
+      closeSheet();
+      if(await safe(()=>saveScope('loc',all,null,wc,full.size?full:null,st0.scopePct,sh.size?sh:null,{hasLoc:true,hasMv:mv})))toast(fmt(all.size-before)+' part baru ditambahkan. Total '+fmt(all.size)+' part.');
+      return;
+    }
     const keep=$('#lkKeep',s);
     if(keep&&keep.checked)D.counts.forEach((c,k)=>{if(M.byKey.has(k)&&inScope(k)){set.add(k);if(share&&D.share.get(k))share.set(k,D.share.get(k));}});
     closeSheet();
@@ -2813,7 +2851,7 @@ function closeMenu(){$('.tabs').classList.remove('open');$('#sbScrim').hidden=tr
 $('#menuBtn').addEventListener('click',()=>{const t=$('.tabs'),o=!t.classList.contains('open');t.classList.toggle('open',o);$('#sbScrim').hidden=!o;});
 $('#sbScrim').addEventListener('click',closeMenu);
 $$('.tab').forEach(b=>b.addEventListener('click',closeMenu));
-function renderSto(){const k=scopeKind(),st=D.meta.get('state')||{},nl=(st.scopeLocs||[]).length;$('#stoInfo').innerHTML='<b>'+(k==='moved'?'Mode: STO barang bergerak':k==='loc'?'Mode: STO Lokasi (diatur di menu STO LOKASI)':'Mode: STO semua stok')+'</b><div class="small muted">'+(k==='full'?'Semua part di database ikut dihitung.':fmt(D.scopeSet.size)+' part di daftar STO'+(k==='loc'?' ('+whDesc()+')':'')+'.'+(k==='moved'?pctDesc():''))+'</div>';}
+function renderSto(){const k=scopeKind(),st=D.meta.get('state')||{},nl=(st.scopeLocs||[]).length;$('#stoInfo').innerHTML='<b>'+(gabung()?'Mode: STO gabungan (lokasi + barang bergerak)':k==='moved'?'Mode: STO barang bergerak':k==='loc'?'Mode: STO Lokasi (diatur di menu STO LOKASI)':'Mode: STO semua stok')+'</b><div class="small muted">'+(k==='full'?'Semua part di database ikut dihitung.':fmt(D.scopeSet.size)+' part di daftar STO'+(k==='loc'?' ('+whDesc()+')':'')+'.'+(k==='moved'?pctDesc():''))+'</div>';}
 function canonPic(t){t=String(t||'').trim();if(!t)return '';const u=t.toLowerCase();if(D.users.has(u))return u;const n=nameIdx().get(norm(t));if(n)return n;return /^[a-z0-9._-]{3,20}$/.test(u)?u:t;}
 let locLimit=80;
 function renderLoc(){
@@ -2904,8 +2942,8 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120801;
-const WHATS_NEW=['<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const APP_VER=2026120901;
+const WHATS_NEW=['<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
 $('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
