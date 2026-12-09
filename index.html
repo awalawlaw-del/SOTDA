@@ -586,7 +586,7 @@ async function saveMv(add){
   await MV.save(out);
 }
 /* ---------- state ---------- */
-const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),share:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map(),msgRead:new Map()};
+const D={users:new Map(),meta:new Map(),chunks:new Map(),counts:new Map(),recounts:new Map(),rr:new Map(),rok:new Map(),locs:new Map(),hist:new Map(),scopeSet:new Set(),scopeCh:new Map(),scopeFull:null,rcs:new Map(),lokdone:new Map(),share:new Map(),rcsCh:new Map(),rasg:new Map(),rasgCh:new Map(),rnotes:new Map(),msgRead:new Map(),anad:new Map()};
 const got={users:false,meta:false,master:false,locs:false,hist:false};
 let sid=null,unCounts=null,unRec=null,unSc=null,unRcs=null,unRasg=null,unRn=null,unRr=null,unRok=null,M={byKey:new Map(),byPart:new Map()};
 let me=null,tab='db',canWrite=null,booted=false;
@@ -1921,7 +1921,15 @@ const fmtFull=t=>{try{return new Date(t).toLocaleString('id-ID',{day:'numeric',m
 const repNoteBtn=(k,nt,label)=>'<button class="btn sm" type="button" data-note="'+esc(k)+'" style="margin-top:8px">'+esc(label||'Catatan')+((nt||[]).length?' ('+fmt(nt.length)+')':'')+'</button>';
 /* ---------- ANALISA OTOMATIS: selisih dikelompokkan per part number, lalu dicocokkan antar lokasi ---------- */
 const ANA=[['cocok','Salah lokasi (cocok)'],['sebagian','Cocok sebagian'],['lebih','Lebih saja'],['kurang','Kurang saja']];
-let anaF='all';
+let anaF='all',unAna=null;
+/* tanda beres ikut angka selisihnya: kalau hasil hitung berubah, part muncul lagi */
+const anaSig=x=>x.rows.map(r=>r.key+':'+r.diff).sort().join(',');
+const anaDone=x=>{const d=D.anad.get(x.id);return !!d&&d.sig===anaSig(x);};
+function anaMv(p){
+  const a=mvFor(p).slice().sort((x,y)=>(y.t||'').localeCompare(x.t||''));
+  if(!a.length)return '';
+  return '<div class="small muted" style="margin-top:6px">'+a.slice(0,3).map(x=>'<div>'+esc(dmy(x.t)||'-')+(x.k==='in'?' masuk ':x.k==='out'?' keluar ':' pindah ')+fmt(x.q)+(x.l?' · '+esc(x.l):'')+(x.u?' · '+esc(x.u):'')+'</div>').join('')+(a.length>3?'<div>+'+(a.length-3)+' pergerakan lagi (tekan Telusuri)</div>':'')+'</div>';
+}
 const locTxt=r=>r.l||'(tanpa lokasi)';
 const anaKey=r=>keyOf(r.p)+'|'+norm(r.w); /* beda WH tidak digabung */
 function analyze(rows,allRows){
@@ -1941,31 +1949,32 @@ function analyze(rows,allRows){
     if(nr.length)tips.push('Belum recount: '+nr.map(locTxt).join(', '));
     const ot=net?other.get(k)||[]:[];
     if(ot.length)tips.push('Belum dihitung: '+ot.slice(0,4).map(locTxt).join(', ')+(ot.length>4?' +'+(ot.length-4):''));
-    return {p:o.p,d:o.d,w:o.w,cat:cat,sp:sp,sm:sm,net:net,tips:tips,rows:mine};
+    return {id:k,p:o.p,d:o.d,w:o.w,cat:cat,sp:sp,sm:sm,net:net,tips:tips,rows:mine};
   }).sort((a,b)=>ANA.findIndex(x=>x[0]===a.cat)-ANA.findIndex(x=>x[0]===b.cat)||(b.sp+b.sm)-(a.sp+a.sm));
 }
 const runAna=()=>analyze(buildReport(),buildReport(true,true));
 function renderAna(box,q){
-  const all=runAna(),n=c=>all.filter(x=>x.cat===c).length;
-  let list=anaF==='all'?all:all.filter(x=>x.cat===anaF);
+  const every=runAna(),done=every.filter(anaDone),all=every.filter(x=>!anaDone(x)),n=c=>all.filter(x=>x.cat===c).length;
+  let list=anaF==='done'?done:anaF==='all'?all:all.filter(x=>x.cat===anaF);
   if(q)list=list.filter(r=>norm(r.p).includes(q)||norm(r.d).includes(q));
-  const head='<div class="note small"><b>'+fmt(all.length)+' part selisih</b> (dipisah per WH). Cek fisik dulu sebelum ubah sistem.</div>'
-    +'<div class="seg">'+[['all','Semua']].concat(ANA).map(a=>'<button type="button" data-af="'+a[0]+'" aria-pressed="'+(anaF===a[0])+'">'+a[1]+' ('+fmt(a[0]==='all'?all.length:n(a[0]))+')</button>').join('')+'</div>'
-    +(all.length?'<button class="btn block" type="button" id="anaX">Ekspor analisa ke Excel</button>':'');
+  const head='<div class="note small"><b>'+fmt(all.length)+' part belum beres</b> dari '+fmt(every.length)+' (dipisah per WH). Cek fisik dulu sebelum ubah sistem.</div>'
+    +'<div class="seg">'+[['all','Semua']].concat(ANA,[['done','✓ Beres']]).map(a=>'<button type="button" data-af="'+a[0]+'" aria-pressed="'+(anaF===a[0])+'">'+a[1]+' ('+fmt(a[0]==='all'?all.length:a[0]==='done'?done.length:n(a[0]))+')</button>').join('')+'</div>'
+    +(every.length?'<button class="btn block" type="button" id="anaX">Ekspor analisa ke Excel</button>':'');
   const show=list.slice(0,repLimit);
   box.innerHTML=head+(show.length?show.map(x=>'<div class="row"><div class="rm">'+pnLink(x.p)+' <span class="badge '+(x.cat==='cocok'?'pack':'pick')+'">'+ANA.find(a=>a[0]===x.cat)[1]+'</span>'+(x.w?' <span class="badge rc">'+esc(x.w)+'</span>':'')+'<div class="ds">'+esc(x.d||'')+'</div>'
       +'<div class="meta">'+x.rows.map(r=>'<span>'+esc(locTxt(r))+': <b class="diff '+r.st+'" style="font-size:inherit">'+sgn(r.diff)+'</b></span>').join('')+'</div>'
       +'<div class="small" style="margin-top:6px">'+x.tips.map(t=>'<div>'+esc(t)+'</div>').join('')+'</div>'
+      +anaMv(x.p)
       +x.rows.map(r=>noteHTML(r.nt)).join('')
-      +'<div class="tools">'+x.rows.map(r=>repNoteBtn(r.key,r.nt,'📝 '+(x.rows.length>1?locTxt(r):'Catatan'))).join('')+'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(x.p)+'" style="margin-top:8px">Telusuri</button></div>'
-      +'</div><div class="dcol"><small>Sisa</small><span class="diff '+(x.net>0?'plus':x.net<0?'minus':'ok')+'">'+(x.net?sgn(x.net):'0')+'</span></div></div>').join(''):empty(all.length?'Tidak ada part di kelompok ini.':'Belum ada selisih untuk dianalisa.'))
+      +'<div class="tools">'+x.rows.map(r=>repNoteBtn(r.key,r.nt,'📝 '+(x.rows.length>1?locTxt(r):'Catatan'))).join('')+'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(x.p)+'" style="margin-top:8px">Telusuri</button><button class="btn sm'+(anaDone(x)?'':' pri')+'" type="button" data-done="'+encodeURIComponent(x.id)+'" style="margin-top:8px">'+(anaDone(x)?'Batalkan beres':'✓ Beres')+'</button></div>'
+      +'</div><div class="dcol"><small>Sisa</small><span class="diff '+(x.net>0?'plus':x.net<0?'minus':'ok')+'">'+(x.net?sgn(x.net):'0')+'</span></div></div>').join(''):empty(every.length?(all.length||anaF==='done'?'Tidak ada part di kelompok ini.':'Semua selisih sudah beres.'):'Belum ada selisih untuk dianalisa.'))
     +(list.length>show.length?'<button class="btn block" type="button" id="repMore">Tampilkan lebih banyak ('+fmt(list.length-show.length)+' lagi)</button>':'');
 }
 function exportAna(){
   if(typeof XLSX==='undefined'){toast('Pembaca Excel belum termuat. Muat ulang halaman.');return;}
-  const body=runAna().map(x=>[x.p,x.d,ANA.find(a=>a[0]===x.cat)[1],x.sp,x.sm?-x.sm:0,x.net,x.rows.map(r=>locTxt(r)+' '+sgn(r.diff)).join('; '),x.tips.join('; '),x.w]);
+  const body=runAna().map(x=>[x.p,x.d,ANA.find(a=>a[0]===x.cat)[1],x.sp,x.sm?-x.sm:0,x.net,x.rows.map(r=>locTxt(r)+' '+sgn(r.diff)).join('; '),x.tips.join('; '),x.w,anaDone(x)?'Ya':'']);
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,sheetOf([['Part Number','Deskripsi','Hasil Analisa','Qty Plus','Qty Minus','Sisa Selisih','Lokasi Selisih','Saran','WH']].concat(body),[24,40,22,10,10,12,40,80,8]),'Analisa Selisih');
+  XLSX.utils.book_append_sheet(wb,sheetOf([['Part Number','Deskripsi','Hasil Analisa','Qty Plus','Qty Minus','Sisa Selisih','Lokasi Selisih','Saran','WH','Beres']].concat(body),[24,40,22,10,10,12,40,80,8,8]),'Analisa Selisih');
   saveXlsx(wb,'analisa-selisih-'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 function repRowHTML(r,pn){
@@ -2043,7 +2052,10 @@ $('#repList').addEventListener('click',e=>{
   if(e.target.closest('#repMore')){repLimit+=60;renderRep();return;}
   const nb=e.target.closest('[data-note]');if(nb){noteSheet(nb.dataset.note);return;}
   const af=e.target.closest('[data-af]');if(af){anaF=af.dataset.af;repLimit=60;renderRep();return;}
-  if(e.target.closest('#anaX'))exportAna();
+  if(e.target.closest('#anaX')){exportAna();return;}
+  const dn=e.target.closest('[data-done]');
+  if(dn){const id=decodeURIComponent(dn.dataset.done),x=runAna().find(a=>a.id===id);if(!x)return;
+    safe(()=>anaDone(x)?store.del('anadone-'+sid,id):store.set('anadone-'+sid,id,{sig:anaSig(x),by:userName(),at:Date.now()}));}
 });
 function reportWB(rows,pn,titleRows){
   const g=splitGroups(rows),S=summarize(rows);
@@ -2999,7 +3011,7 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120903;
+const APP_VER=2026120904;
 const WHATS_NEW=['<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
@@ -3182,6 +3194,7 @@ async function boot(){
       unSc=store.listen('scope-'+sid,cm=>{D.scopeCh=cm;const st=new Set(),fl=new Set();const sh=new Map();cm.forEach(v=>{(v.k||[]).forEach((k,i)=>{st.add(k);if(v.u&&v.u[i])sh.set(k,v.u[i]);});(v.f||[]).forEach(k=>fl.add(k));});D.share=sh;D.scopeSet=st;D.scopeFull=fl.size?fl:null;onData();},bad);
       unRcs=store.listen('rcstock-'+sid,cm=>{D.rcsCh=cm;const m=new Map();Array.from(cm.keys()).sort().forEach(id=>((cm.get(id)||{}).items||[]).forEach(o=>m.set(o.k,o)));D.rcs=m;onData();},bad);
       unRasg=store.listen('recasg-'+sid,cm=>{D.rasgCh=cm;const m=new Map();cm.forEach(v=>(v.k||[]).forEach(k=>m.set(k,v.u)));D.rasg=m;onData();},bad);
+      if(unAna)unAna();D.anad=new Map();unAna=store.listen('anadone-'+sid,cm=>{D.anad=cm;onData();},bad);
       unRn=store.listen('recnote-'+sid,cm=>{D.rnotes=cm;onData();},bad);
       unRr=store.listen('rrec-'+sid,cm=>{D.rr=cm;onData();},bad);
       unRok=store.listen('recok-'+sid,cm=>{D.rok=cm;onData();},bad);
