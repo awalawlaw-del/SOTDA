@@ -2596,6 +2596,9 @@ $('#lokExport').addEventListener('click',()=>{
 const locN=t=>norm(t).replace(/\d+/g,d=>d.replace(/^0+(?=\d)/,''));
 const locCmp=(a,b)=>locN(a).localeCompare(locN(b),'en',{numeric:true});
 function inRange(name,from,to){
+  /* kode rapat seperti B21111: Dari/Sampai dibaca sebagai awalan kode, jadi B1 sampai B3 = B1xxxx s/d B3xxxx */
+  const sq=t=>norm(t).replace(/^([A-Z]+)[-. \/]+(?=\d)/,'$1'),c=sq(name),a=sq(from),b=sq(to||from);
+  if(/^[A-Z]+\d{4,}$/.test(c)&&a.length<c.length&&b.length<c.length)return (!a||c.slice(0,a.length)>=a)&&(!b||c.slice(0,b.length)<=b);
   const n=locN(name),f=locN(from),t=locN(to||from);
   const under=p=>n.startsWith(p)&&!(/\d$/.test(p)&&/\d/.test(n.charAt(p.length)));
   if(f&&!under(f)&&locCmp(n,f)<0)return false;
@@ -2781,6 +2784,7 @@ function lokSheet(){
   const preview=()=>{
     if(mt()==='manual')return;
     const r=quota(),e=$('#lkQp',s);
+    if(!whOn().size){e.innerHTML='<b>Centang dulu WH yang ikut</b> di bagian atas.';return;}
     if(mt()==='bagi'){e.innerHTML=!r?'Isi rentang lokasinya dulu.':!r.set.size?'Tidak ada part yang bisa dibagi. Cek rentang, WH, dan PIC yang dicentang.'
       :'<b>Total '+fmt(r.set.size)+' baris part</b><table class="tr"><tr><th>PIC</th><th>Part</th><th>Mulai</th><th>Sampai</th></tr>'+Array.from(r.pics.entries()).map(([u,v])=>'<tr><td>'+esc(uName(u))+'</td><td>'+fmt(v.n)+'</td><td>'+esc(v.from)+'</td><td>'+esc(v.to)+'</td></tr>').join('')+'</table>';return;}
     if(!r){e.textContent='Isi jumlah dengan angka bulat, minimal 1.';return;}
@@ -3022,7 +3026,7 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026120905;
+const APP_VER=2026120906;
 const WHATS_NEW=['<b>Report</b>: qty delivery di Catatan otomatis mengurangi selisih.','<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
