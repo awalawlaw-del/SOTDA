@@ -377,6 +377,12 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <section id="v-rru" class="view" hidden></section>
 
     <!-- REPORT -->
+    <section id="v-ccl" class="view" hidden>
+      <div class="panel"><h2 style="font-size:24px">Cocokkan Barang Lebih</h2><div class="small muted">Barang fisiknya ada di tangan tapi lebih? Masukkan part number, semua riwayat lokasinya muncul.</div></div>
+      <form id="cclForm" class="tools" autocomplete="off"><input id="cclQ" class="grow" type="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Scan atau ketik part number" aria-label="Part number"><button class="btn pri" type="submit">Cari</button></form>
+      <div id="cclBody" class="list"></div>
+    </section>
+
     <section id="v-rep" class="view" hidden>
       <div class="tiles" id="repTiles"></div>
       <button id="repWipe" class="btn dan block" type="button" hidden>Hapus semua data</button>
@@ -402,6 +408,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <button class="tab" data-t="rcs" data-admin><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Stok Recount</button>
     <button class="tab" data-t="rec"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg>Recount</button>
     <button class="tab" data-t="rru"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4M9 12h6M12 9v6"/></svg>Recount Ulang</button>
+    <button class="tab" data-t="ccl"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11l2 2 3-3.5"/></svg>Cocokkan Barang Lebih</button>
     <button class="tab" data-t="rep"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Report</button>
     <button class="tab" data-t="rpp"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16 13v6M20 9v10"/></svg>Report per PIC</button>
     <button class="tab" data-t="his"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></svg>Riwayat</button>
@@ -884,7 +891,7 @@ function enter(){
 function go(t){
   tab=t;
   $$('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t?'page':'false'));
-  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
+  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp','ccl'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
   renderActive();window.scrollTo(0,0);
 }
 $$('.tab').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
@@ -894,7 +901,7 @@ function renderActive(){
   checkUpdate();checkMsg();
   $('#userBtn').textContent=userName();
   $$('.tab[data-admin]').forEach(b=>{b.hidden=!isAdmin();});$('#locBtn').hidden=!isAdmin();$('#asgBtn').hidden=!isAdmin();$('#scopeBtn').hidden=!isAdmin();scopeBanner();['dbWipe','mvBtn','hitWipe','recWipe','repWipe','recAsg','recPullBtn','rcsWipe'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=!isAdmin();});const xl=document.querySelector('label[for=xlsIn]');if(xl)xl.hidden=!isAdmin();
-  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep})[tab]();
+  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep,ccl:renderCcl})[tab]();
 }
 
 /* ---------- DATABASE ---------- */
@@ -2006,7 +2013,7 @@ function mvFor(p){
 }
 /* ---------- HASIL STO SEBELUMNYA: dicari per part number dari Riwayat, bisa diedit admin ---------- */
 const PREV_N=5,PV=new Map();
-const prevList=before=>Array.from(D.hist.values()).filter(h=>!before||(h.at||0)<before).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,PREV_N);
+const prevList=(before,n)=>Array.from(D.hist.values()).filter(h=>!before||(h.at||0)<before).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,n||PREV_N);
 let prevHook=null;
 function prevChanged(){scheduleRender();if(prevHook)prevHook();}
 function prevLoad(id){
@@ -2022,9 +2029,9 @@ function whOfHist(it){
   return w.size===1?((same.length?same:a)[0].w||''):'';
 }
 /* wh===null berarti semua WH */
-function prevFind(p,wh,before){
+function prevFind(p,wh,before,n){
   const k=keyOf(p),out=[];let wait=false,err=false;
-  prevList(before).forEach(h=>{
+  prevList(before,n).forEach(h=>{
     const o=prevLoad(h.sid);
     if(o.err){err=true;return;}
     if(!o.map){wait=true;return;}
@@ -2205,6 +2212,73 @@ $('#repExport').addEventListener('click',()=>{
   if(typeof XLSX==='undefined'){toast('Pembaca Excel belum termuat. Muat ulang halaman.');return;}
   const wb=reportWB(repRows(),repPn,[['Laporan Stok Opname'],['Diekspor',new Date().toLocaleString('id-ID')],['Oleh',userName()]]);
   saveXlsx(wb,'laporan-stok-opname-'+new Date().toISOString().slice(0,10)+'.xlsx');
+});
+
+/* ---------- COCOKKAN BARANG LEBIH: satu part number, semua riwayat lokasinya ---------- */
+let cclPn='';
+const cclTable=(head,rows)=>'<table class="tr"><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.join('')+'</table>';
+const cclLoc=(l,w)=>esc(l||'(tanpa lokasi)')+(w?'<div class="small muted">WH '+esc(w)+'</div>':'');
+const cclCard=(title,body)=>'<div class="panel"><b>'+title+'</b>'+body+'</div>';
+const cclPick=(p,d,info)=>'<button class="row tap" type="button" data-ccl="'+encodeURIComponent(p)+'"><div class="rm"><span class="pn" style="text-decoration:none">'+esc(p)+'</span><div class="ds">'+esc(d||'')+'</div></div><span class="btn sm">'+info+'</span></button>';
+function renderCcl(){
+  const box=$('#cclBody'),typed=$('#cclQ').value.trim();
+  if(!cclPn){
+    if(typed){
+      const q=norm(typed),m=new Map();
+      MS.list.forEach(x=>{if((norm(x.p).includes(q)||(loose(typed)&&loose(x.p).includes(loose(typed))))&&!m.has(keyOf(x.p)))m.set(keyOf(x.p),x);});
+      const a=Array.from(m.values()).slice(0,30);
+      box.innerHTML=a.length?a.map(x=>cclPick(x.p,x.d,'Lihat')).join('')+(m.size>a.length?'<div class="small muted">'+fmt(m.size-a.length)+' part lagi, ketik lebih lengkap.</div>':''):empty('Tidak ada di Database Stock. Tekan Cari untuk tetap mencari di riwayat.');
+      return;
+    }
+    const plus=repRows().filter(r=>r.st==='plus');
+    box.innerHTML=plus.length?'<div class="small muted">Part yang lebih di STO sekarang ('+fmt(plus.length)+')</div>'+plus.slice(0,60).map(r=>cclPick(r.p,r.d,sgn(r.diff)+' · '+esc(r.l||'tanpa lokasi'))).join(''):empty('Masukkan part number untuk melihat riwayat lokasinya.');
+    return;
+  }
+  const k=keyOf(cclPn),now=repRows(true,true).filter(r=>keyOf(r.p)===k),total=D.hist.size;
+  const R=prevFind(cclPn,null,0,total||1),mv=mvFor(cclPn).slice().sort((a,b)=>(b.t||'').localeCompare(a.t||''));
+  /* ringkasan semua lokasi yang pernah tercatat untuk part ini */
+  const locs=new Map();
+  const add=(l,w,src)=>{l=String(l||'').trim();if(!l)return;const n=norm(l);let o=locs.get(n);if(!o){o={l:l,w:new Set(),src:new Set()};locs.set(n,o);}if(w)o.w.add(w);o.src.add(src);};
+  now.forEach(r=>add(r.l,r.w,'Database'));
+  R.list.forEach(g=>g.rows.forEach(x=>add(x.it.l,x.w,'STO lama')));
+  mv.forEach(x=>{add(x.f,'','Mutasi');add(x.l,'','Mutasi');});
+  const first=now[0]||(R.list[0]&&R.list[0].rows[0].it)||{};
+  const sum=Array.from(locs.values()).sort((a,b)=>a.l.localeCompare(b.l,'en',{numeric:true}))
+    .map(o=>'<tr><td class="mono"><b>'+esc(o.l)+'</b></td><td>'+esc(Array.from(o.w).join(', ')||'-')+'</td><td>'+Array.from(o.src).join(', ')+'</td></tr>');
+  const cur=now.map(r=>'<tr><td>'+cclLoc(r.l,r.w)+'</td><td>'+fmt(r.sys)+'</td><td>'+(r.fin===null?'-':fmt(r.fin))+'</td><td><span class="diff '+r.st+'" style="font-size:15px">'+(r.st==='pending'?'Belum':xTxt(r.diff))+'</span></td></tr>');
+  const old=R.list.map(g=>'<div class="small" style="margin-top:10px"><b>'+esc(g.h.name||'Opname')+'</b> <span class="muted">'+esc(fmtFull(g.h.at))+'</span></div>'
+    +cclTable(['Lokasi','Stok','Hasil','Selisih'].concat(isAdmin()?['']:[]),g.rows.map(x=>{const it=x.it;return '<tr><td>'+cclLoc(it.l,x.w)+(it.ed?'<div class="small muted">Diedit '+esc(it.ed.by||'')+(it.ed.note?': '+esc(it.ed.note):'')+'</div>':'')+'</td><td>'+fmt(it.s)+'</td><td>'+(it.f===null||it.f===undefined?'-':fmt(it.f))+'</td><td><span class="diff '+xCls(it.x)+'" style="font-size:15px">'+xTxt(it.x)+'</span></td>'+(isAdmin()?'<td style="text-align:right"><button class="btn sm" type="button" data-hed="'+esc(x.id)+'">Edit</button></td>':'')+'</tr>';}))).join('');
+  const dt=t=>t?t.slice(8)+'/'+t.slice(5,7)+'/'+t.slice(0,4):'-';
+  const mvr=mv.slice(0,200).map(x=>'<tr><td>'+dt(x.t)+(x.k==='in'?' · Masuk':x.k==='out'?' · Keluar':'')+'</td><td>'+fmt(x.q)+'</td><td>'+esc(x.f?x.f+' → ':'')+esc(x.l||'-')+'</td><td>'+esc(x.u||'-')+'</td></tr>');
+  box.innerHTML='<div>'+pnLink(cclPn)+'<div class="ds">'+esc(first.d||'')+'</div></div><button class="btn block" type="button" id="cclBack">← Cari part lain</button>'
+    +cclCard('Semua lokasi ('+fmt(locs.size)+')',sum.length?cclTable(['Lokasi','WH','Sumber'],sum):'<div class="small muted">'+(R.wait?'Memuat riwayat…':'Belum pernah ada lokasi untuk part ini.')+'</div>')
+    +cclCard('Stok & STO sekarang',cur.length?cclTable(['Lokasi','Stok','Hitung','Selisih'],cur):'<div class="small muted">Tidak ada di Database Stock.</div>')
+    +cclCard('Riwayat STO',(old||'')+(R.wait?'<div class="small muted">Memuat riwayat…</div>':R.err?'<div class="small muted">Sebagian riwayat gagal dimuat. Muat ulang halaman.</div>':old?'':'<div class="small muted">'+(total?'Part ini tidak ada di '+fmt(total)+' riwayat STO.':'Belum ada riwayat STO.')+'</div>'))
+    +cclCard('Pergerakan barang',mvr.length?cclTable(['Tanggal','Qty','Lokasi','Petugas'],mvr):'<div class="small muted">Belum ada data mutasi.</div>');
+}
+function cclOpen(p){
+  cclPn=String(p||'').trim();if(!cclPn)return;
+  const x=MS.list.find(a=>keyOf(a.p)===keyOf(cclPn));if(x)cclPn=x.p;
+  $('#cclQ').value=cclPn;renderCcl();
+}
+$('#cclForm').addEventListener('submit',e=>{
+  e.preventDefault();const v=$('#cclQ').value.trim();if(!v)return;
+  const k=keyOf(v);
+  if(!MS.list.some(a=>keyOf(a.p)===k)){
+    /* scan tanpa strip/spasi tetap ketemu */
+    const same=new Set(MS.list.filter(a=>loose(a.p)&&loose(a.p)===loose(v)).map(a=>a.p));
+    if(same.size===1){cclOpen(Array.from(same)[0]);return;}
+    const m=new Set(MS.list.filter(a=>norm(a.p).includes(norm(v))||(loose(v)&&loose(a.p).includes(loose(v)))).map(a=>a.p));
+    if(m.size>1){cclPn='';renderCcl();toast(fmt(m.size)+' part cocok. Pilih dari daftar.');return;}
+    if(m.size===1){cclOpen(Array.from(m)[0]);return;}
+  }
+  cclOpen(v);
+});
+$('#cclQ').addEventListener('input',()=>{cclPn='';renderCcl();});
+$('#cclQ').addEventListener('focus',e=>e.target.select());
+$('#cclBody').addEventListener('click',e=>{
+  if(e.target.closest('#cclBack')){cclPn='';$('#cclQ').value='';renderCcl();$('#cclQ').focus();return;}
+  const b=e.target.closest('[data-ccl]');if(b){cclOpen(decodeURIComponent(b.dataset.ccl));window.scrollTo(0,0);}
 });
 
 /* ---------- RIWAYAT STO ---------- */
@@ -3138,8 +3212,8 @@ function usersSheet(){
 }
 
 /* ---------- UPDATE APLIKASI: naikkan APP_VER setiap kali file diganti, lalu admin menekan Umumkan update ---------- */
-const APP_VER=2026121001;
-const WHATS_NEW=['<b>Hasil STO sebelumnya</b> tampil per part number di Analisa otomatis dan Telusuri Selisih, dan bisa diedit admin.','<b>Report</b>: qty delivery di Catatan otomatis mengurangi selisih.','<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
+const APP_VER=2026121002;
+const WHATS_NEW=['Menu baru <b>Cocokkan Barang Lebih</b>: masukkan part number, semua riwayat lokasinya muncul.','<b>Hasil STO sebelumnya</b> tampil per part number di Analisa otomatis dan Telusuri Selisih, dan bisa diedit admin.','<b>Report</b>: qty delivery di Catatan otomatis mengurangi selisih.','<b>Report</b>: ada Analisa otomatis selisih plus minus, dan bisa isi catatan langsung dari Report.','<b>STO bisa ditambah</b>: tugas STO baru (misalnya H5A/H5B) bisa ditambahkan tanpa menghapus STO yang sedang jalan.','<b>Pesan STO</b>: pesan dari admin muncul di layar tiap user sebelum STO.','Part yang hasil recountnya <b>selisih 0</b> otomatis keluar dari Recount dan masuk Report sebagai Sesuai.','Menu <b>Bantuan</b>: bantu hitung part user lain yang belum selesai.','Menu <b>Report per PIC</b>: rekap selisih per PIC, bisa diunduh sebagai gambar.','Telusuri Selisih menampilkan semua lokasi part.','STO Lokasi: pilih rentang lokasi dan persentase.'];
 const remoteVer=()=>Number((D.meta.get('app')||{}).ver)||0;
 function checkUpdate(){$('#updBar').hidden=!(remoteVer()>APP_VER);}
 $('#updBtn').addEventListener('click',()=>{location.replace(location.pathname+'?v='+remoteVer()+location.hash);});
