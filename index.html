@@ -708,6 +708,12 @@ async function saveMaster(list){
 }
 /* Stok Recount hanya dipakai untuk part yang memang masuk Recount: sudah dihitung dan hitungan 1 selisih dari stok awal (atau sudah pernah direcount).
    Part yang sudah Sesuai dengan stok awal, atau belum dihitung, tidak diubah apa-apa. */
+function itemOf(k){
+  const it=M.byKey.get(k);if(it)return it;
+  const r=D.rcs.get(k);if(!r)return undefined;
+  const m=(M.byPart.get(keyOf(r.p))||[])[0];
+  return {p:r.p,d:m?m.d||'':'',q:0,l:r.l||'',w:r.w||'',a:''};
+}
 function rcsBase(key,sys0){
   const rs=D.rcs.get(key);if(!rs)return null;
   const c=D.counts.get(key);if(!c)return null;
@@ -718,6 +724,7 @@ function rcsBase(key,sys0){
 function rcsFor(key,sys0){
   const b=rcsBase(key,sys0);if(b)return b;
   const rs=D.rcs.get(key);
+  if(rs&&!M.byKey.has(key))return rs;
   return rs&&rcPull().set.has(key)?rs:null;
 }
 /* ---------- METODE TARIK LOKASI LAIN (Recount) ----------
@@ -730,28 +737,30 @@ function rcPullCfg(){
 /* tahap 1: kumpulkan semua kandidat (lokasi selisih + lokasi tarikan) dan urutkan menurut prioritas */
 function rcPullBuild(on){
   const B={cand:[],groups:[],seeds:0,pulled:0,parts:0,uniq:new Set(),seedPk:new Set(),pullPk:new Set()};
+  const rcsBy=new Map();
+  D.rcs.forEach((v,k)=>{const g=keyOf(v.p)+'|'+norm(v.w);if(!rcsBy.has(g))rcsBy.set(g,[]);rcsBy.get(g).push({k:k,l:v.l||'',q:Number(v.q)||0});});
   M.byPart.forEach((items,pk)=>{
     const byW=new Map();
     items.forEach(it=>{const w=norm(it.w);if(!byW.has(w))byW.set(w,[]);byW.get(w).push(it);});
     byW.forEach((arr,w)=>{
-      const seeds=[],sib=[];
+      const seeds=[],seedK=new Set();
       arr.forEach(it=>{
         const k=ik(it),c=D.counts.get(k);
-        if(c&&inScope(k)){const rs=rcsBase(k,it.q),sys=rs?rs.q:it.q,d=round(c.q-sys);if(d!==0){seeds.push({it:it,d:d,s:Math.abs(d)});return;}}
-        sib.push(it);
+        if(c&&inScope(k)){const rs=rcsBase(k,it.q),sys=rs?rs.q:it.q,d=round(c.q-sys);if(d!==0){seeds.push({it:it,d:d,s:Math.abs(d)});seedK.add(k);}}
       });
       if(!seeds.length)return;
+      const sib=(rcsBy.get(keyOf(arr[0].p)+'|'+w)||[]).filter(x=>!seedK.has(x.k));
       seeds.forEach(x=>{B.cand.push({k:ik(x.it),w:w,pk:pk,pri:0,s:x.s});B.uniq.add(pk);B.seedPk.add(pk);});
       B.seeds+=seeds.length;
       const use=on?sib:[];
       const from=seeds.map(x=>x.it.l||'(tanpa lokasi)').sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
       if(on&&sib.length){
-        sib.forEach(x=>{B.cand.push({k:ik(x),w:w,pk:pk,pri:1,s:Number(x.q)||0,sib:true,from:from});B.uniq.add(pk);B.pullPk.add(pk);});
+        sib.forEach(x=>{B.cand.push({k:x.k,w:w,pk:pk,pri:1,s:x.q,sib:true,from:from});B.uniq.add(pk);B.pullPk.add(pk);});
         B.parts++;B.pulled+=sib.length;
       }
       B.groups.push({pk:pk,p:arr[0].p,d:arr[0].d||'',w:w,mx:Math.max.apply(null,seeds.map(x=>x.s)),
         seeds:seeds.map(x=>({l:x.it.l||'',k:ik(x.it),sd:x.d})),
-        sibs:sib.slice().sort((a,b)=>(Number(b.q)||0)-(Number(a.q)||0)).map(x=>({l:x.l||'',k:ik(x),q:Number(x.q)||0}))});
+        sibs:sib.slice().sort((a,b)=>b.q-a.q)});
     });
   });
   /* urutan prioritas: lokasi selisih (selisih terbesar dulu), lalu lokasi tarikan (stok terbanyak dulu) */
@@ -802,7 +811,7 @@ function buildReport(inc,all){
   const rows=[];const seen=new Set();
   const mk=(key,p,d,sys0)=>{
     const c=D.counts.get(key),hs=rrIdx().get(key)||[],rc=hs.length?hs[hs.length-1]:null,rs=rcsFor(key,sys0),sys=rs?rs.q:sys0;
-    const it0=M.byKey.get(key);const r={key:key,rn:hs.length?hs[hs.length-1].n:0,rh:hs,ok:D.rok.has(key),p:p,d:d,sys:sys,s0:sys0,su:!!rs&&round(rs.q)!==round(sys0),nt:((D.rnotes.get(key)||{}).items||[]),w:it0?it0.w||'':(c&&c.w)||'',l:it0?it0.l||'':(c&&c.l)||'',a:it0?own(it0):'',c1:c?c.q:null,cb:c?(c.by||''):'',rb:rc?(rc.by||''):'',ca:c?(c.at||0):0,rec:rc?rc.q:null,fin:null,diff:null,d1:null,pl:rcPull().set.has(key),st:'pending'};
+    const it0=itemOf(key);const r={key:key,rn:hs.length?hs[hs.length-1].n:0,rh:hs,ok:D.rok.has(key),p:p,d:d,sys:sys,s0:sys0,su:!!rs&&round(rs.q)!==round(sys0),nt:((D.rnotes.get(key)||{}).items||[]),w:it0?it0.w||'':(c&&c.w)||'',l:it0?it0.l||'':(c&&c.l)||'',a:it0?own(it0):'',c1:c?c.q:null,cb:c?(c.by||''):'',rb:rc?(rc.by||''):'',ca:c?(c.at||0):0,rec:rc?rc.q:null,fin:null,diff:null,d1:null,pl:rcPull().set.has(key),st:'pending'};
     if(c){
       r.fin=rc?rc.q:c.q;r.diff=round(r.fin-sys);r.d1=round(c.q-sys);
       r.st=r.diff>0?'plus':r.diff<0?'minus':'ok';
@@ -814,6 +823,7 @@ function buildReport(inc,all){
     return r;
   };
   for(const it of MS.list){const k=ik(it);seen.add(k);const out=!inScope(k)&&!D.recounts.has(k)&&!(inc&&rcPull().set.has(k));if(out&&!all)continue;const r=mk(k,it.p,it.d,it.q);r.out=out;rows.push(r);}
+  D.rcs.forEach((v,k)=>{if(seen.has(k)||D.counts.has(k))return;if(!D.recounts.has(k)&&!(inc&&rcPull().set.has(k)))return;seen.add(k);const x=itemOf(k);rows.push(mk(k,x.p,x.d,0));});
   D.counts.forEach((c,k)=>{if(!seen.has(k))rows.push(mk(k,c.p,'(tidak ada di database)',0));});
   return rows;
 }
@@ -1127,14 +1137,14 @@ function counterHTML(p,title,ph,extra){
    +'<div id="'+p+'Panel" class="panel pcard" hidden></div><div id="'+p+'Head" class="small muted"></div><div id="'+p+'List" class="list"></div>';
 }
 const stokHTML=(k,withC,rc)=>{
-  const it=M.byKey.get(k),c=D.counts.get(k),r=(rc&&it)?rcsFor(k,it.q):null;
+  const it=itemOf(k),c=D.counts.get(k),r=(rc&&it)?rcsFor(k,it.q):null;
   const sys=r?r.q:(it?it.q:null);
   return '<div class="grid4" style="margin-top:8px"><span>'+(r?'Stok recount':'Stok sistem')+'<b>'+(sys!==null?fmt(sys):'-')+'</b></span>'+(r&&it&&round(r.q)!==round(it.q)?'<span>Stok awal<b>'+fmt(it.q)+'</b></span>':'')+(withC?'<span>Hitungan 1<b>'+(c?fmt(c.q):'-')+'</b></span>':'')
     +(withC&&c&&sys!==null?selSpan('Selisih',round(c.q-sys)):'')
     +(withC&&rc&&D.recounts.has(k)&&sys!==null?'<span>Recount<b>'+fmt(D.recounts.get(k).q)+'</b></span>'+selSpan('Selisih akhir',round(D.recounts.get(k).q-sys)):'')+'</div>';
 };
 const selSpan=(lb,d)=>'<span>'+lb+'<b style="color:'+(d>0?'var(--plus)':d<0?'var(--minus)':'inherit')+'">'+(d===0?'0':sgn(d))+'</b></span>';
-function locLine(k){const it0=M.byKey.get(k)||{},l=it0.l,w=it0.w;return l?'<div style="margin-top:6px;font-size:17px;font-weight:600">'+(w?'WH <span class="mono">'+esc(w)+'</span> · ':'')+'Lokasi: <span class="mono">'+esc(l)+'</span></div>':'<div class="meta"><span class="badge pick">Tanpa lokasi</span></div>';}
+function locLine(k){const it0=itemOf(k)||{},l=it0.l,w=it0.w;return l?'<div style="margin-top:6px;font-size:17px;font-weight:600">'+(w?'WH <span class="mono">'+esc(w)+'</span> · ':'')+'Lokasi: <span class="mono">'+esc(l)+'</span></div>':'<div class="meta"><span class="badge pick">Tanpa lokasi</span></div>';}
 function Counter(p,cfg){
   let sel=null,limit=40,mode='pending';
   const E=id=>$('#'+p+id);
@@ -1194,7 +1204,7 @@ function Counter(p,cfg){
     if(!sel)return;const q=parseQty($('#'+p+'Qty').value);
     if(q===null||q<0){toast('Isi qty hasil hitung dengan angka.');return;}
     const s=sel,prev=cfg.map().get(s.key);$('#'+p+'Submit').disabled=true;
-    const ok=await safe(()=>store.set(cfg.col(),s.key,{p:s.p,l:((M.byKey.get(s.key)||{}).l||''),w:((M.byKey.get(s.key)||{}).w||''),q:q,by:userName(),at:Date.now(),n:prev?(prev.n||1)+1:1}));
+    const ok=await safe(()=>store.set(cfg.col(),s.key,{p:s.p,l:((itemOf(s.key)||{}).l||''),w:((itemOf(s.key)||{}).w||''),q:q,by:userName(),at:Date.now(),n:prev?(prev.n||1)+1:1}));
     if(ok){toast('Tersimpan: '+s.p+' = '+fmt(q));E('Scan').value='';clear(true);render();}
     else{const b=$('#'+p+'Submit');if(b)b.disabled=false;}
   }
@@ -1452,7 +1462,7 @@ const recC=LocCounter('rec',{
     buildReport(true).forEach(r=>{
       if(D.rok.has(r.key)||recOk(r))return;
       if(!P.pick.has(r.key)&&r.rec===null)return;
-      const it=M.byKey.get(r.key);
+      const it=itemOf(r.key);
       if(it?!recPass(it,r.key):!(isAdmin()||(D.counts.get(r.key)||{}).by===userName()))return;
       m.set(r.key,{p:r.p,d:r.d,l:r.l||'',w:r.w||''});
     });
@@ -1475,7 +1485,7 @@ const rruC=LocCounter('rru',{
       if(D.rok.has(r.key)||!r.rn||recOk(r))return;
       const has=r.rh.some(h=>h.n===N);
       if(!has&&!(r.rn===N-1&&r.diff!==0))return;
-      const it=M.byKey.get(r.key);
+      const it=itemOf(r.key);
       if(it?!recPass(it,r.key,whoF.rru):!(isAdmin()||(D.counts.get(r.key)||{}).by===userName()))return;
       rruRows.set(r.key,r);m.set(r.key,{p:r.p,d:r.d,l:r.l||'',w:r.w||''});
     });
@@ -1507,7 +1517,7 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='rruRound'){rr
 /* ---------- RECOUNT: info dan penugasan H50 (depo H5A/H5B otomatis ke PIC) ---------- */
 function recWho(k){
   if(!isAdmin())return '';
-  const it=M.byKey.get(k);if(!it)return '';
+  const it=itemOf(k);if(!it)return '';
   const o=recOwner(k,it);
   return '<div class="meta">'+(o?'<span>Recount: '+esc(uName(o))+'</span>':'<span class="badge pick">Belum ditugaskan recount</span>')+'</div>';
 }
@@ -1517,7 +1527,7 @@ function renderRecInfo(){
   const rows=buildReport(true);let h50=0,h50n=0,dep=0,depn=0;
   rows.forEach(r=>{
     if(!needRec(r))return;
-    const it=M.byKey.get(r.key);if(!it)return;
+    const it=itemOf(r.key);if(!it)return;
     if(isDepot(it.w)){dep++;if(!recOwner(r.key,it))depn++;}
     else{h50++;if(!recOwner(r.key,it))h50n++;}
   });
@@ -1546,7 +1556,7 @@ function recAsgSheet(){
   const rows=buildReport(true),list=[];
   rows.forEach(r=>{
     if(!needRec(r))return;
-    const it=M.byKey.get(r.key);if(!it||isDepot(it.w))return;
+    const it=itemOf(r.key);if(!it||isDepot(it.w))return;
     list.push({key:r.key,p:r.p,d:r.d,l:r.l||'',w:r.w||''});
   });
   if(!list.length){toast('Belum ada part H50 yang perlu recount. Part muncul setelah dihitung dan hasilnya selisih.');return;}
@@ -1596,7 +1606,7 @@ function recPullSheet(){
   const builds={};const bld=on=>builds[on]||(builds[on]=rcPullBuild(on));
   let showList=false,listLim=40;
   const s=openSheet('<h2>Metode tarik lokasi lain &amp; persentase</h2>'
-   +'<div class="panel"><b>1. Tarik lokasi lain</b><div class="small muted">Part yang selisih di Hitung menarik semua lokasi lain dari part number yang sama, di WH yang sama, ke menu Recount. Contoh: part A selisih di lokasi A1 dan part A juga ada di A3, maka A3 ikut masuk list Recount.</div>'
+   +'<div class="panel"><b>1. Tarik lokasi lain</b><div class="small muted">Part yang selisih di Hitung menarik semua lokasi lain dari part number yang sama, di WH yang sama, ke menu Recount. Daftar lokasi dan qty-nya diambil dari Stok Recount. Contoh: part A selisih di lokasi A1 dan part A juga ada di A3, maka A3 ikut masuk list Recount.</div>'
    +'<div class="radio"><label><input type="radio" name="rpM" value="on"'+(cur.on?' checked':'')+'>Aktif</label><label><input type="radio" name="rpM" value="off"'+(cur.on?'':' checked')+'>Mati (tidak menarik lokasi lain)</label></div></div>'
    +'<div class="panel"><b>2. Persentase yang di-recount</b><div class="small muted">Berlaku untuk seluruh part yang harus di-recount (lokasi selisih ditambah lokasi tarikan). Kalau kurang dari 100, yang diutamakan: lokasi selisih dengan selisih terbesar, lalu lokasi tarikan dengan stok terbanyak. Angka di tiap tombol = jumlah yang akan di-recount.</div>'
    +'<div class="tools">'+[100,75,50,25].map(v=>'<button class="btn" type="button" data-p="'+v+'" id="rpB'+v+'"><b>'+v+'%</b></button>').join('')+'<label class="f grow">Persen (%)<input id="rpP" type="number" min="0" max="100" step="1" inputmode="numeric" value="'+cur.pct+'"></label></div>'
@@ -1662,7 +1672,7 @@ function rcsResolve(pn,lc,wh,LI){
   let c=M.byPart.get(keyOf(pn))||LI.get(loose(pn))||[];
   if(!c.length)return {miss:1};
   if(wh){c=c.filter(y=>norm(y.w)===wh);if(!c.length)return {miss:1};}
-  if(norm(lc)){let a=c.filter(y=>norm(y.l)&&keyOf(y.l)===keyOf(lc));if(!a.length)a=c.filter(y=>!norm(y.l));if(!a.length)return {nol:1};c=a;}
+  if(norm(lc)){let a=c.filter(y=>norm(y.l)&&keyOf(y.l)===keyOf(lc));if(!a.length)a=c.filter(y=>!norm(y.l));if(!a.length){const ws=new Set(c.map(y=>norm(y.w)));if(!wh&&ws.size>1)return {amb:1};const x={p:c[0].p,l:String(lc).trim(),w:c[0].w||''};return {k:rk(x.p,x.l,x.w),baru:x};}c=a;}
   if(c.length===1)return {k:ik(c[0])};
   return {amb:1};
 }
@@ -1693,19 +1703,19 @@ $('#rcsIn').addEventListener('change',async e=>{
 });
 function rcsCalc(){
   const ip=+$('#rPn').value,iq=+$('#rQ').value,il=+$('#rLc').value,iw=+$('#rWh').value;
-  const inc=new Map();let miss=0,amb=0,bad=0,nol=0;const ex=[],exA=[],exL=[];
+  const inc=new Map(),baru=new Set();let miss=0,amb=0,bad=0;const ex=[],exA=[];
   rimp.data.forEach(r=>{
     const p=String(r[ip]==null?'':r[ip]).trim();if(!p)return;
     const q=parseQty(r[iq]);if(q===null||q<0){bad++;return;}
     const lc=il>=0?String(r[il]==null?'':r[il]).trim():'',wh=iw>=0?norm(r[iw]):'';
     const res=rcsResolve(p,lc,wh,rimp.LI);
     if(res.miss){miss++;if(ex.length<3&&ex.indexOf(p)<0)ex.push(p);return;}
-    if(res.nol){nol++;if(exL.length<3)exL.push(p+' @ '+lc);return;}
     if(res.amb){amb++;if(exA.length<3&&exA.indexOf(p)<0)exA.push(p);return;}
-    const it=M.byKey.get(res.k),o=inc.get(res.k);
+    const it=M.byKey.get(res.k)||res.baru,o=inc.get(res.k);
+    if(res.baru)baru.add(res.k);
     if(o)o.q=round(o.q+q);else inc.set(res.k,{k:res.k,p:it.p,l:it.l||'',w:it.w||'',q:q});
   });
-  return {inc:inc,miss:miss,amb:amb,bad:bad,nol:nol,ex:ex,exA:exA,exL:exL};
+  return {inc:inc,miss:miss,amb:amb,bad:bad,baru:baru.size,ex:ex,exA:exA};
 }
 function renderRcsImport(){
   const p=$('#rcsPanel');
@@ -1728,7 +1738,7 @@ function renderRcsImport(){
       +(auto?' <b>'+fmt(auto)+'</b> part yang sudah dihitung langsung Sesuai (tidak perlu recount).':'')
       +(R.miss?'<br>Tidak ada di database, dilewati: '+fmt(R.miss)+(R.ex.length?' (contoh: '+R.ex.map(esc).join(', ')+')':'')+'.':'')
       +(R.amb?'<br>Ambigu (part ada di beberapa lokasi/WH dan file tidak membedakan), dilewati: '+fmt(R.amb)+(R.exA.length?' (contoh: '+R.exA.map(esc).join(', ')+')':'')+'. Pilih kolom lokasi atau WH supaya terbaca.':'')
-      +(R.nol?'<br>Lokasi di file tidak ada di Database Stock untuk part itu, dilewati: '+fmt(R.nol)+' baris (contoh: '+R.exL.map(esc).join(', ')+').':'')
+      +(R.baru?'<br>Termasuk lokasi yang belum ada di Database Stock: '+fmt(R.baru)+' (ikut disimpan dan bisa ditarik).':'')
       +(R.bad?'<br>Qty kosong atau bukan angka, dilewati: '+fmt(R.bad)+' baris.':'');
   };
   p.onchange=prev;prev();
@@ -1742,7 +1752,7 @@ function renderRcsImport(){
     R.inc.forEach((v,k)=>out.set(k,Object.assign({},v,{t:now})));
     const b=$('#rGo');b.disabled=true;b.textContent='Menyimpan…';
     const ok=await safe(()=>saveRcs(out));
-    if(ok){toast(fmt(R.inc.size)+' part stok recount tersimpan'+(R.miss+R.amb+R.nol+R.bad?', '+fmt(R.miss+R.amb+R.nol+R.bad)+' baris dilewati':''));rimp=null;renderRcsImport();}
+    if(ok){toast(fmt(R.inc.size)+' part stok recount tersimpan'+(R.miss+R.amb+R.bad?', '+fmt(R.miss+R.amb+R.bad)+' baris dilewati':''));rimp=null;renderRcsImport();}
     else{const b2=$('#rGo');if(b2){b2.disabled=false;b2.textContent='Terapkan';}}
   };
 }
@@ -1757,12 +1767,12 @@ function renderRcs(){
     +'<div class="tile"><div class="l">Perlu recount</div><div class="v" style="color:var(--minus)">'+fmt(need)+'</div><div class="s">dari part yang sudah dihitung</div></div>';
   const q=norm($('#rcsQ').value),box=$('#rcsList');
   let arr=Array.from(D.rcs.values());
-  if(q)arr=arr.filter(x=>norm(x.p).includes(q)||norm(x.l).includes(q)||norm((M.byKey.get(x.k)||{}).d).includes(q));
+  if(q)arr=arr.filter(x=>norm(x.p).includes(q)||norm(x.l).includes(q)||norm((itemOf(x.k)||{}).d).includes(q));
   arr.sort((a,b)=>String(a.p).localeCompare(String(b.p),'en',{numeric:true}));
   if(!arr.length){box.innerHTML=empty(D.rcs.size?'Tidak ada part yang cocok.':'Belum ada stok recount.<br>Upload file Excel berisi part number dan qty terbaru.');return;}
   const show=arr.slice(0,rcsLimit),v=x=>x===null||x===undefined?'-':fmt(x);
   box.innerHTML=show.map(x=>{
-    const r=byK.get(x.k)||{},it=M.byKey.get(x.k)||{};
+    const r=byK.get(x.k)||{},it=itemOf(x.k)||{};
     let st='pending',lb='Belum dihitung';
     if(r.c1!==null&&r.c1!==undefined){
       if(r.rec!==null&&r.rec!==undefined){st=r.st;lb=r.st==='ok'?'Sudah recount: 0':'Sudah recount: '+sgn(r.diff);}
