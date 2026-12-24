@@ -1,4 +1,10 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.pgt{overflow:auto;max-height:65vh;border:1px solid rgba(128,128,128,.35);border-radius:10px}
+.pgt table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+.pgt th,.pgt td{padding:7px 10px;text-align:left;border-bottom:1px solid rgba(128,128,128,.25);border-right:1px solid rgba(128,128,128,.18)}
+.pgt th{position:sticky;top:0;background:#1f2937;color:#fff}
+.pgt tbody tr:nth-child(even){background:rgba(128,128,128,.1)}
+.pgt .num{text-align:right;font-weight:700}
+</style></head><body>
 <title>STODA KIMA</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
@@ -978,7 +984,7 @@ function renderPgk(){
   const a=pgFiltered(),K=pgJenis==='K';
   $('#pgList').innerHTML=!pgReady?'<div class="note small">Memuat data...</div>':!a.length?'<div class="note small">Belum ada data.</div>':
     '<div class="small muted">'+fmt(a.length)+' baris, total qty '+fmt(a.reduce((t,x)=>t+x.q,0))+'</div>'
-    +a.slice(0,pgLimit).map(x=>'<div class="row"><div class="rm"><b>'+pnLink(x.p)+'</b> · Qty '+fmt(x.q)+'<div class="ds mono">'+(K?'Delivery ':'TO ')+esc(x.n)+' · '+esc(x.d)+(x.w?' · '+esc(x.w):'')+' · Bin '+esc(x.b||'-')+'</div><div class="ds">'+(K?'Conf Pick: '+esc(x.u||'-')+' · Shipment: '+esc(x.s||'-'):'User: '+esc(x.u||'-'))+'</div></div></div>').join('')
+    +pgTable([['Tanggal',pgTxt(x=>x.d)]].concat(K?[['WH',pgTxt(x=>x.w)]]:[],[[K?'Delivery':'TO Number',pgTxt(x=>x.n)],['Material',x=>pnLink(x.p)],['Qty',x=>fmt(x.q),'num']],K?[['Conf Pick User',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]]:[['User',pgTxt(x=>x.u)]],[['Storage bin',pgTxt(x=>x.b)]]),a.slice(0,pgLimit))
     +(a.length>pgLimit?'<button id="pgMore" class="btn block" type="button">Tampilkan lebih banyak</button>':'');
   const m=$('#pgMore');if(m)m.onclick=()=>{pgLimit+=100;renderPgk();};
   const h=new Map();pgDocs.forEach((d,id)=>{const g=h.get(d.t)||{t:d.t,file:d.file,by:d.by,j:d.j,n:0,ids:[]};g.n+=(d.items||[]).length;g.ids.push(id);h.set(d.t,g);});
@@ -1000,6 +1006,9 @@ $('#pgExp').addEventListener('click',()=>{
   saveXlsx(wb,(K?'barang-keluar-':'barang-masuk-')+new Date().toISOString().slice(0,10)+'.xlsx');
 });
 
+/* tabel: cols = [judul, isi(x) sudah aman untuk HTML, kelas] */
+const pgTable=(cols,a)=>'<div class="pgt"><table><thead><tr>'+cols.map(c=>'<th>'+c[0]+'</th>').join('')+'</tr></thead><tbody>'+a.map(x=>'<tr>'+cols.map(c=>'<td'+(c[2]?' class="'+c[2]+'"':'')+'>'+c[1](x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const pgTxt=f=>x=>esc(f(x)||'-');
 /* pergerakan per part untuk Riwayat STO: sampai tanggal opname disimpan */
 function pgIndex(at){
   const end=dayKey(at),m=new Map();
@@ -1012,7 +1021,7 @@ function pgHTML(a){
   if(!a.length)return '';
   const sum=j=>fmt(a.reduce((t,x)=>t+(x.j===j?x.q:0),0));
   return '<details class="small" style="padding:4px 12px 10px"><summary>Pergerakan: masuk <b>'+sum('M')+'</b> · keluar <b>'+sum('K')+'</b> ('+fmt(a.length)+' transaksi)</summary>'
-    +a.slice(0,20).map(x=>'<div class="mono">'+esc(x.d)+' · '+(x.j==='M'?'MASUK':'KELUAR')+' '+fmt(x.q)+' · '+(x.j==='M'?'TO ':'DO ')+esc(x.n)+' · '+esc(x.b||'-')+' · '+esc(x.j==='M'?x.u||'-':(x.u||'-')+' / '+(x.s||'-'))+'</div>').join('')
+    +pgTable([['Tanggal',pgTxt(x=>x.d)],['Jenis',x=>x.j==='M'?'Masuk':'Keluar'],['Qty',x=>fmt(x.q),'num'],['TO / Delivery',pgTxt(x=>x.n)],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]],a.slice(0,20))
     +(a.length>20?'<div class="muted">20 terbaru ditampilkan. Semua ada di Ekspor Excel.</div>':'')+'</details>';
 }
 
