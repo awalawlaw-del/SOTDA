@@ -924,7 +924,7 @@ const pgKey=x=>[x.j,norm(x.n),norm(x.p),x.q].join('|');
 const pgAll=()=>{const a=[];pgDocs.forEach(d=>(d.items||[]).forEach(x=>a.push(x)));return a;};
 function pgListen(){
   if(pgOn)return;pgOn=true;
-  store.listen('pgk',(m,cache)=>{pgDocs=m;if(!cache)pgReady=true;if(tab==='pgk')renderPgk();else if(tab==='his'&&hisSel)renderHis();},()=>toast('Data barang masuk/keluar gagal dimuat. Cek koneksi.'));
+  store.listen('pgk',(m,cache)=>{pgDocs=m;if(!cache)pgReady=true;if(tab==='pgk')renderPgk();else if(tab==='his'&&hisSel)renderHis();if(trHook)trHook();},()=>toast('Data barang masuk/keluar gagal dimuat. Cek koneksi.'));
 }
 /* baris dianggap sudah ada hanya terhadap data yang TERSIMPAN; baris kembar di dalam satu file tetap masuk */
 function pgNew(rows){
@@ -1016,12 +1016,12 @@ function pgIndex(at){
   return m;
 }
 /* barang masuk (file Receiving) tidak punya WH, jadi dicocokkan dari part number saja */
-const pgOf=(ix,r)=>(ix.get(keyOf(r.p))||[]).filter(x=>x.j==='M'||!r.w||x.w===norm(r.w)).sort((a,b)=>b.d.localeCompare(a.d));
+const pgOf=(ix,r)=>(ix.get(keyOf(r.p))||[]).slice().sort((a,b)=>b.d.localeCompare(a.d));
 function pgHTML(a){
   if(!a.length)return '';
   const sum=j=>fmt(a.reduce((t,x)=>t+(x.j===j?x.q:0),0));
   return '<details class="small" style="padding:4px 12px 10px"><summary>Pergerakan: masuk <b>'+sum('M')+'</b> · keluar <b>'+sum('K')+'</b> ('+fmt(a.length)+' transaksi)</summary>'
-    +pgTable([['Tanggal',pgTxt(x=>x.d)],['Jenis',x=>x.j==='M'?'Masuk':'Keluar'],['Qty',x=>fmt(x.q),'num'],['TO / Delivery',pgTxt(x=>x.n)],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]],a.slice(0,20))
+    +pgTable([['Tanggal',pgTxt(x=>x.d)],['Jenis',x=>x.j==='M'?'Masuk':'Keluar'],['WH',pgTxt(x=>x.w)],['Qty',x=>fmt(x.q),'num'],['TO / Delivery',pgTxt(x=>x.n)],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]],a.slice(0,20))
     +(a.length>20?'<div class="muted">20 terbaru ditampilkan. Semua ada di Ekspor Excel.</div>':'')+'</details>';
 }
 
@@ -2123,7 +2123,7 @@ function renderAna(box,q){
       +prevTip(x)+prevHTML(x.p,x.w,2,0)
       +anaMv(x.p)
       +x.rows.map(r=>noteHTML(r.nt)).join('')
-      +'<div class="tools">'+x.rows.map(r=>repNoteBtn(r.key,r.nt,'📝 '+(x.rows.length>1?locTxt(r):'Catatan'))).join('')+'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(x.p)+'" style="margin-top:8px">Telusuri</button><button class="btn sm'+(anaDone(x)?'':' pri')+'" type="button" data-done="'+encodeURIComponent(x.id)+'" style="margin-top:8px">'+(anaDone(x)?'Batalkan beres':'✓ Beres')+'</button></div>'
+      +'<div class="tools">'+x.rows.map(r=>repNoteBtn(r.key,r.nt,'📝 '+(x.rows.length>1?locTxt(r):'Catatan'))).join('')+'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(x.p)+'" data-wh="'+esc(x.w||'')+'" style="margin-top:8px">Telusuri</button><button class="btn sm'+(anaDone(x)?'':' pri')+'" type="button" data-done="'+encodeURIComponent(x.id)+'" style="margin-top:8px">'+(anaDone(x)?'Batalkan beres':'✓ Beres')+'</button></div>'
       +'</div><div class="dcol"><small>Sisa</small><span class="diff '+(x.net>0?'plus':x.net<0?'minus':'ok')+'">'+(x.net?sgn(x.net):'0')+'</span></div></div>').join(''):empty(every.length?(all.length||anaF==='done'?'Tidak ada part di kelompok ini.':'Semua selisih sudah beres.'):'Belum ada selisih untuk dianalisa.'))
     +(list.length>show.length?'<button class="btn block" type="button" id="repMore">Tampilkan lebih banyak ('+fmt(list.length-show.length)+' lagi)</button>':'');
 }
@@ -2139,7 +2139,7 @@ function repRowHTML(r,pn){
   const meta=(r.l||pic||r.cb||r.su)?'<div class="meta">'+(r.w?'<span>WH '+esc(r.w)+'</span>':'')+(r.l?'<span>Lokasi '+esc(r.l)+'</span>':'')+(pic?'<span>PIC '+esc(pic)+'</span>':'')+(r.cb?'<span>Dihitung oleh '+esc(r.cb)+'</span>':'')+(r.rb?'<span>Recount oleh '+esc(r.rb)+'</span>':'')+(r.su?'<span>Stok awal '+fmt(r.s0)+' → stok recount '+fmt(r.sys)+'</span>':'')+'</div>':'';
   const v=x=>x===null||x===undefined?'-':fmt(x);
   return '<div class="row"><div class="rm">'+pnLink(r.p)+(r.rec!==null&&r.rec!==undefined?' <span class="badge rc">Recount'+(r.rn>1?' ke-'+r.rn:'')+'</span>':'')+(r.ok?' <span class="badge pack">OK admin</span>':'')+(r.ed?' <span class="badge pick">Diedit</span>':'')+'<div class="ds">'+(esc(r.d)||'<i>tanpa deskripsi</i>')+'</div>'+meta+(r.rh&&r.rh.length>1?'<div class="meta">'+r.rh.map(x=>'<span>Recount '+x.n+': '+fmt(x.q)+'</span>').join('')+'</div>':'')+noteHTML(r.nt)+(r.dn?'<div class="meta"><span>Selisih hitung '+sgn(r.raw)+' · delivery '+fmt(r.dn)+' · '+(r.diff?'sisa '+sgn(r.diff):'sudah sesuai')+'</span></div>':'')+(r.ok&&r.key&&isAdmin()?'<button class="btn sm" type="button" data-unok="'+encodeURIComponent(r.key)+'" style="margin-top:8px">Batalkan OK (kembalikan ke Recount)</button>':'')
-    +'<div class="grid4"><span>Stok<b>'+fmt(r.sys)+'</b></span><span>Hitung 1<b>'+v(r.c1)+'</b></span><span>Recount<b>'+v(r.rec)+'</b></span><span>Akhir<b>'+v(r.fin)+'</b></span></div>'+((r.st==='plus'||r.st==='minus')?'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(r.p)+'">Telusuri selisih</button>':'')+(r.key?repNoteBtn(r.key,r.nt):'')+(r.ed?'<div class="meta"><span>Diedit '+esc(r.ed.by||'')+' · '+esc(fmtFull(r.ed.at))+(r.ed.note?' · '+esc(r.ed.note):'')+'</span></div>':'')+(r.hid&&isAdmin()?'<button class="btn sm" type="button" data-hed="'+esc(r.hid)+'" style="margin-top:8px">Edit hasil</button>':'')+'</div>'
+    +'<div class="grid4"><span>Stok<b>'+fmt(r.sys)+'</b></span><span>Hitung 1<b>'+v(r.c1)+'</b></span><span>Recount<b>'+v(r.rec)+'</b></span><span>Akhir<b>'+v(r.fin)+'</b></span></div>'+((r.st==='plus'||r.st==='minus')?'<button class="btn sm trb" type="button" data-trace="'+encodeURIComponent(r.p)+'" data-wh="'+esc(r.w||'')+'">Telusuri selisih</button>':'')+(r.key?repNoteBtn(r.key,r.nt):'')+(r.ed?'<div class="meta"><span>Diedit '+esc(r.ed.by||'')+' · '+esc(fmtFull(r.ed.at))+(r.ed.note?' · '+esc(r.ed.note):'')+'</span></div>':'')+(r.hid&&isAdmin()?'<button class="btn sm" type="button" data-hed="'+esc(r.hid)+'" style="margin-top:8px">Edit hasil</button>':'')+'</div>'
     +'<div class="dcol"><small>Selisih</small><span class="diff '+r.st+'">'+(r.st==='pending'?'Belum':r.st==='ok'?'0':sgn(r.diff))+'</span></div></div>';
 }
 const dayKey=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());};
@@ -2254,22 +2254,47 @@ async function histEditSheet(ref,after){
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-hed]');if(!b)return;
   const sh=b.closest('.sheet'),tr=sh&&sh.dataset.prevp;
-  histEditSheet(b.dataset.hed,tr?()=>traceSheet(tr,sh.dataset.hist==='1'):null);
+  histEditSheet(b.dataset.hed,tr?()=>traceSheet(tr,sh.dataset.hist==='1',sh.dataset.wh):null);
 });
-function traceSheet(p,hist){
+let trHook=null;
+/* pergerakan di Telusuri: diurutkan dari qty (atau total per Delivery/TO) yang paling dekat dengan selisih */
+function trMove(box,p,w,target,lim,oldH){
+  if(!pgAll().length){box.innerHTML=pgReady?oldH:'<div class="note small">Memuat data...</div>';return;}
+  const k=keyOf(p);
+  const a=pgAll().filter(x=>keyOf(x.p)===k&&(!lim||x.d<=lim)&&(!w||(x.j==='K'?x.w===w:w==='H50')));
+  if(!a.length){box.innerHTML='<div class="note small">Tidak ada barang masuk/keluar'+(w?' di WH '+esc(w):'')+' untuk part ini pada data yang diupload.</div>';return;}
+  const dk=x=>x.j+'|'+x.n,tot=new Map();a.forEach(x=>tot.set(dk(x),round((tot.get(dk(x))||0)+x.q)));
+  const gap=x=>round(Math.min(Math.abs(x.q-target),Math.abs(tot.get(dk(x))-target)));
+  a.sort((x,y)=>(target?gap(x)-gap(y):0)||y.d.localeCompare(x.d));
+  const note=x=>x.q===target?'<b>Qty pas</b>':tot.get(dk(x))===target?'<b>Total '+(x.j==='K'?'DO':'TO')+' pas</b>':'beda '+fmt(gap(x));
+  let all=false;
+  const draw=()=>{
+    const list=all?a.slice(0,300):a.slice(0,10);
+    box.innerHTML='<div class="small muted">'+(target?'Selisih '+fmt(target)+': yang paling mendekati ada di atas. ':'')+(w?'WH '+esc(w):'Semua WH')+', '+fmt(a.length)+' transaksi.</div>'
+      +pgTable((target?[['Kecocokan',note]]:[]).concat([['Tanggal',pgTxt(x=>x.d)],['Jenis',x=>x.j==='M'?'Masuk':'Keluar'],['Qty',x=>fmt(x.q),'num'],['Delivery / TO',pgTxt(x=>x.n)],['WH',pgTxt(x=>x.w)],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]]),list)
+      +(!all&&a.length>10?'<button class="btn block" type="button">Tampilkan semua ('+fmt(a.length)+')</button>':'');
+    const m=box.querySelector('button');if(m)m.onclick=()=>{all=true;draw();};
+  };
+  draw();
+}
+function traceSheet(p,hist,wh){
+  pgListen();const w=hist?'':norm(wh);
   const H=hist?D.hist.get(hisSel):null,k=keyOf(p),rows=(hist&&hisRows?hisRows:repRows(true,true)).filter(r=>keyOf(r.p)===k);
   const lim=H?dayKey(H.at):'';const mv=mvFor(p).filter(x=>!lim||!x.t||x.t<=lim).sort((a,b)=>(b.t||'').localeCompare(a.t||''));
   const dt=t=>t?t.slice(8)+'/'+t.slice(5,7)+'/'+t.slice(0,4):'-',v=x=>x==null?'-':fmt(x);
   const locH=rows.length?'<table class="tr"><tr><th>Lokasi</th><th>Stok</th><th>Hitung</th><th>Penghitung</th><th>Selisih</th></tr>'+rows.map(r=>'<tr><td>'+esc(r.l||'(tanpa lokasi)')+(r.w?'<div class="small muted">WH '+esc(r.w)+'</div>':'')+(r.out?'<div class="small muted">di luar STO</div>':!hist&&rcPull().set.has(r.key)?'<div><span class="badge rc">Ditarik</span></div>':'')+'</td><td>'+fmt(r.sys)+'</td><td>'+v(r.fin)+'</td><td>'+esc(r.cb||'-')+'</td><td><span class="diff '+r.st+'">'+(r.st==='pending'?(r.out?'-':'Belum'):r.st==='ok'?'0':sgn(r.diff))+'</span></td></tr>').join('')+'</table>':'<div class="muted small">Part tidak ada di database.</div>';
   const tot=mv.reduce((a,x)=>a+x.q,0);
   const mvH=mv.length?'<div class="small muted">'+fmt(mv.length)+' pergerakan, total qty '+fmt(tot)+'</div><table class="tr"><tr><th>Tanggal</th><th>Petugas</th><th>Qty</th><th>Lokasi</th></tr>'+mv.slice(0,200).map(x=>'<tr><td>'+dt(x.t)+(x.k==='in'?' · Masuk':x.k==='out'?' · Keluar':'')+'</td><td>'+esc(x.u||'-')+'</td><td>'+fmt(x.q)+'</td><td>'+esc(x.f?x.f+' → ':'')+esc(x.l||'-')+'</td></tr>').join('')+'</table>':'<div class="note small">Belum ada data mutasi untuk part ini. Impor file mutasi lewat MENU STO MOVE, Impor Excel mutasi.</div>';
-  const s=openSheet('<h2>Telusuri Selisih</h2>'+(H?'<div class="small muted">Dari riwayat: '+esc(H.name||'Opname')+'</div>':'')+'<div class="mono">'+esc(p)+'</div><div class="small muted">'+esc(rows[0]?rows[0].d:'')+'</div><h3>Ada di lokasi</h3>'+locH+'<div id="trPrev"></div><h3>Pergerakan</h3>'+mvH+'<button id="trX" class="btn block" type="button">Tutup</button>');
+  const s=openSheet('<h2>Telusuri Selisih</h2>'+(H?'<div class="small muted">Dari riwayat: '+esc(H.name||'Opname')+'</div>':'')+'<div class="mono">'+esc(p)+'</div><div class="small muted">'+esc(rows[0]?rows[0].d:'')+'</div><h3>Ada di lokasi</h3>'+locH+'<div id="trPrev"></div><h3>Pergerakan</h3><div id="trMv"></div><button id="trX" class="btn block" type="button">Tutup</button>');
   $('#trX',s).onclick=closeSheet;
-  s.dataset.prevp=p;s.dataset.hist=hist?'1':'';
+  s.dataset.prevp=p;s.dataset.hist=hist?'1':'';s.dataset.wh=w;
+  const target=Math.abs(round(rows.filter(r=>r.st!=='pending'&&(!w||norm(r.w)===w)).reduce((t,r)=>t+(Number(r.diff)||0),0)));
+  const mvDraw=()=>{const box=$('#trMv',s);if(!box||!box.isConnected){if(trHook===mvDraw)trHook=null;return;}trMove(box,p,w,target,lim,mvH);};
+  trHook=mvDraw;mvDraw();
   const draw=()=>{const box=$('#trPrev',s);if(!box||!box.isConnected){if(prevHook===draw)prevHook=null;return;}box.innerHTML=prevHTML(p,null,PREV_N,H?H.at:0);};
   prevHook=draw;draw();
 }
-document.addEventListener('click',async e=>{const u=e.target.closest('[data-unok]');if(u){const k=decodeURIComponent(u.dataset.unok);if(await safe(()=>store.del('recok-'+sid,k)))toast('OK dibatalkan, part kembali ke Recount');return;}const b=e.target.closest('[data-trace]');if(b)traceSheet(decodeURIComponent(b.dataset.trace),!!b.closest('#hisBody'));});
+document.addEventListener('click',async e=>{const u=e.target.closest('[data-unok]');if(u){const k=decodeURIComponent(u.dataset.unok);if(await safe(()=>store.del('recok-'+sid,k)))toast('OK dibatalkan, part kembali ke Recount');return;}const b=e.target.closest('[data-trace]');if(b)traceSheet(decodeURIComponent(b.dataset.trace),!!b.closest('#hisBody'),b.dataset.wh);});
 function summarize(rows){
   const S={tot:rows.length,done:0,plus:0,minus:0,ok:0,pend:0,sp:0,sm:0};
   rows.forEach(r=>{
