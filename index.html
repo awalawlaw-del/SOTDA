@@ -4,6 +4,7 @@
 .pgt th{position:sticky;top:0;background:#1f2937;color:#fff}
 .pgt tbody tr:nth-child(even){background:rgba(128,128,128,.1)}
 .pgt .num{text-align:right;font-weight:700}
+.sheet.wide{width:min(1200px,96vw)!important;max-width:96vw!important}
 </style></head><body>
 <title>STODA KIMA</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -214,6 +215,7 @@ main{padding-bottom:40px}
 .msgpop>div{width:100%;max-width:460px;max-height:88dvh;overflow:auto;background:var(--surface);border-radius:20px;padding:20px;display:grid;gap:14px}
 textarea#msgText{width:100%;min-height:130px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:16px;resize:vertical}
 input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:16px}
+.sheet.wide{width:min(1200px,96vw)!important;max-width:96vw!important}
 </style>
 
 <div id="loading" class="center gut">
@@ -2257,6 +2259,35 @@ document.addEventListener('click',e=>{
   histEditSheet(b.dataset.hed,tr?()=>traceSheet(tr,sh.dataset.hist==='1',sh.dataset.wh):null);
 });
 let trHook=null;
+/* cari gabungan qty yang jumlahnya pas = target, pakai transaksi paling sedikit; maksimal 3 pilihan per jenis */
+function pgCombos(a,target){
+  const T=Math.round(target*1000),out=[];
+  ['K','M'].forEach(j=>{
+    let pool=a.filter(x=>x.j===j&&x.q>0&&x.q<=target).slice(0,300);
+    for(let n=0;n<3&&pool.length;n++){
+      const best=new Map([[0,{c:0,x:null,prev:null}]]);
+      for(const x of pool){
+        const q=Math.round(x.q*1000);
+        for(const [sum,node] of Array.from(best)){
+          const t=sum+q;if(t>T)continue;
+          const old=best.get(t);
+          if(old?node.c+1<old.c:best.size<20000)best.set(t,{c:node.c+1,x:x,prev:node});
+        }
+      }
+      let node=best.get(T);if(!node)break;
+      const items=[];for(;node.x;node=node.prev)items.push(node.x);
+      out.push({j:j,items:items});pool=pool.filter(x=>items.indexOf(x)<0);
+    }
+  });
+  return out.sort((x,y)=>x.items.length-y.items.length);
+}
+function pgReko(a,target){
+  if(!target)return '';
+  const c=pgCombos(a,target).slice(0,3);
+  return '<div class="note"><b>Rekomendasi (jumlahnya pas '+fmt(target)+')</b>'+(c.length?c.map((o,i)=>'<div style="margin-top:8px">'+(i+1)+'. '+(o.j==='K'?'Keluar':'Masuk')+': <b>'+o.items.map(x=>fmt(x.q)).join(' + ')+(o.items.length>1?' = '+fmt(target):'')+'</b></div>'
+    +pgTable([['Tanggal',pgTxt(x=>x.d)],['Delivery / TO',pgTxt(x=>x.n)],['Qty',x=>fmt(x.q),'num'],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]],o.items)).join('')
+    +'<div class="small muted" style="margin-top:6px">Ini hanya kemungkinan dari angkanya. Cek dokumen dan fisiknya dulu.</div>':'<div class="small">Tidak ada gabungan qty yang jumlahnya pas.</div>')+'</div>';
+}
 /* pergerakan di Telusuri: diurutkan dari qty (atau total per Delivery/TO) yang paling dekat dengan selisih */
 function trMove(box,p,w,target,lim,oldH){
   if(!pgAll().length){box.innerHTML=pgReady?oldH:'<div class="note small">Memuat data...</div>';return;}
@@ -2267,13 +2298,13 @@ function trMove(box,p,w,target,lim,oldH){
   const gap=x=>round(Math.min(Math.abs(x.q-target),Math.abs(tot.get(dk(x))-target)));
   a.sort((x,y)=>(target?gap(x)-gap(y):0)||y.d.localeCompare(x.d));
   const note=x=>x.q===target?'<b>Qty pas</b>':tot.get(dk(x))===target?'<b>Total '+(x.j==='K'?'DO':'TO')+' pas</b>':'beda '+fmt(gap(x));
-  let all=false;
+  let all=false;const reko=pgReko(a,target);
   const draw=()=>{
     const list=all?a.slice(0,300):a.slice(0,10);
-    box.innerHTML='<div class="small muted">'+(target?'Selisih '+fmt(target)+': yang paling mendekati ada di atas. ':'')+(w?'WH '+esc(w):'Semua WH')+', '+fmt(a.length)+' transaksi.</div>'
+    box.innerHTML=reko+'<div class="small muted" style="margin:10px 0 6px">'+(target?'Selisih '+fmt(target)+': yang paling mendekati ada di atas. ':'')+(w?'WH '+esc(w):'Semua WH')+', '+fmt(a.length)+' transaksi.</div>'
       +pgTable((target?[['Kecocokan',note]]:[]).concat([['Tanggal',pgTxt(x=>x.d)],['Jenis',x=>x.j==='M'?'Masuk':'Keluar'],['Qty',x=>fmt(x.q),'num'],['Delivery / TO',pgTxt(x=>x.n)],['WH',pgTxt(x=>x.w)],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]]),list)
       +(!all&&a.length>10?'<button class="btn block" type="button">Tampilkan semua ('+fmt(a.length)+')</button>':'');
-    const m=box.querySelector('button');if(m)m.onclick=()=>{all=true;draw();};
+    const m=box.querySelector('button.block');if(m)m.onclick=()=>{all=true;draw();};
   };
   draw();
 }
@@ -2287,6 +2318,7 @@ function traceSheet(p,hist,wh){
   const mvH=mv.length?'<div class="small muted">'+fmt(mv.length)+' pergerakan, total qty '+fmt(tot)+'</div><table class="tr"><tr><th>Tanggal</th><th>Petugas</th><th>Qty</th><th>Lokasi</th></tr>'+mv.slice(0,200).map(x=>'<tr><td>'+dt(x.t)+(x.k==='in'?' · Masuk':x.k==='out'?' · Keluar':'')+'</td><td>'+esc(x.u||'-')+'</td><td>'+fmt(x.q)+'</td><td>'+esc(x.f?x.f+' → ':'')+esc(x.l||'-')+'</td></tr>').join('')+'</table>':'<div class="note small">Belum ada data mutasi untuk part ini. Impor file mutasi lewat MENU STO MOVE, Impor Excel mutasi.</div>';
   const s=openSheet('<h2>Telusuri Selisih</h2>'+(H?'<div class="small muted">Dari riwayat: '+esc(H.name||'Opname')+'</div>':'')+'<div class="mono">'+esc(p)+'</div><div class="small muted">'+esc(rows[0]?rows[0].d:'')+'</div><h3>Ada di lokasi</h3>'+locH+'<div id="trPrev"></div><h3>Pergerakan</h3><div id="trMv"></div><button id="trX" class="btn block" type="button">Tutup</button>');
   $('#trX',s).onclick=closeSheet;
+  {const sh=s.matches('.sheet')?s:$('.sheet',s);if(sh)sh.classList.add('wide');}
   s.dataset.prevp=p;s.dataset.hist=hist?'1':'';s.dataset.wh=w;
   const target=Math.abs(round(rows.filter(r=>r.st!=='pending'&&(!w||norm(r.w)===w)).reduce((t,r)=>t+(Number(r.diff)||0),0)));
   const mvDraw=()=>{const box=$('#trMv',s);if(!box||!box.isConnected){if(trHook===mvDraw)trHook=null;return;}trMove(box,p,w,target,lim,mvH);};
