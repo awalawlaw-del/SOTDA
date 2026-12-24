@@ -5,6 +5,9 @@
 .pgt tbody tr:nth-child(even){background:rgba(128,128,128,.1)}
 .pgt .num{text-align:right;font-weight:700}
 .sheet.wide{width:min(1200px,96vw)!important;max-width:96vw!important}
+.trc{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 10px}
+.trc button{padding:14px 8px;border:2px solid rgba(128,128,128,.35);border-radius:12px;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.trc button[aria-pressed=true]{border-color:#0f766e;background:rgba(15,118,110,.14)}
 </style></head><body>
 <title>STODA KIMA</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -405,6 +408,15 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
       <div class="panel"><h2 style="font-size:20px">Riwayat upload</h2><div id="pgHist" class="list"></div></div>
     </section>
 
+    <section id="v-gtg" class="view" hidden>
+      <div class="panel"><h2 style="font-size:24px">Delivery Gantung</h2>
+        <div class="small muted">Upload tiap hari. File baru menggantikan semua data delivery gantung yang lama.</div>
+        <div class="tools"><label class="btn pri" for="gtIn">Upload delivery gantung</label><input id="gtIn" type="file" accept=".xls,.xlsx,.csv,.txt" hidden></div>
+        <div id="gtMsg" class="note small" role="status" hidden></div><div id="gtInfo" class="small muted"></div></div>
+      <input id="gtQ" type="search" placeholder="Cari delivery, sold-to, nama, material" aria-label="Cari delivery gantung">
+      <div id="gtList"></div>
+    </section>
+
     <section id="v-rep" class="view" hidden>
       <div class="tiles" id="repTiles"></div>
       <button id="repWipe" class="btn dan block" type="button" hidden>Hapus semua data</button>
@@ -426,6 +438,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <button class="tab" data-t="sto" data-admin><svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>MENU STO MOVE</button>
     <button class="tab" data-t="lok" data-admin><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><path d="M9 10h6M12 7v6"/></svg>MENU STO LOKASI</button>
     <button class="tab" data-t="pgk" data-admin><svg viewBox="0 0 24 24"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg>Barang Masuk &amp; Keluar</button>
+    <button class="tab" data-t="gtg" data-admin><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/></svg>Delivery Gantung</button>
     <button class="tab" data-t="hit"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3M8 12l3 3 5-6"/></svg>Hitung</button>
     <button class="tab" data-t="ban"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M18 8v6M15 11h6"/></svg>Bantuan</button>
     <button class="tab" data-t="rcs" data-admin><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Stok Recount</button>
@@ -1031,7 +1044,7 @@ function pgHTML(a){
 function go(t){
   tab=t;
   $$('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t?'page':'false'));
-  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp','ccl','pgk'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
+  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp','ccl','pgk','gtg'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
   renderActive();window.scrollTo(0,0);
 }
 $$('.tab').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
@@ -1041,7 +1054,7 @@ function renderActive(){
   checkUpdate();checkMsg();
   $('#userBtn').textContent=userName();
   $$('.tab[data-admin]').forEach(b=>{b.hidden=!isAdmin();});$('#locBtn').hidden=!isAdmin();$('#asgBtn').hidden=!isAdmin();$('#scopeBtn').hidden=!isAdmin();scopeBanner();['dbWipe','mvBtn','hitWipe','recWipe','repWipe','recAsg','recPullBtn','rcsWipe'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=!isAdmin();});const xl=document.querySelector('label[for=xlsIn]');if(xl)xl.hidden=!isAdmin();
-  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep,ccl:renderCcl,pgk:renderPgk})[tab]();
+  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep,ccl:renderCcl,pgk:renderPgk,gtg:renderGtg})[tab]();
 }
 
 /* ---------- DATABASE ---------- */
@@ -2262,7 +2275,7 @@ let trHook=null;
 /* cari gabungan qty yang jumlahnya pas = target, pakai transaksi paling sedikit; maksimal 3 pilihan per jenis */
 function pgCombos(a,target){
   const T=Math.round(target*1000),out=[];
-  ['K','M'].forEach(j=>{
+  ['K','M','G'].forEach(j=>{
     let pool=a.filter(x=>x.j===j&&x.q>0&&x.q<=target).slice(0,300);
     for(let n=0;n<3&&pool.length;n++){
       const best=new Map([[0,{c:0,x:null,prev:null}]]);
@@ -2281,13 +2294,85 @@ function pgCombos(a,target){
   });
   return out.sort((x,y)=>x.items.length-y.items.length);
 }
-function pgReko(a,target){
+function pgReko(a,target,cols){
   if(!target)return '';
   const c=pgCombos(a,target).slice(0,3);
-  return '<div class="note"><b>Rekomendasi (jumlahnya pas '+fmt(target)+')</b>'+(c.length?c.map((o,i)=>'<div style="margin-top:8px">'+(i+1)+'. '+(o.j==='K'?'Keluar':'Masuk')+': <b>'+o.items.map(x=>fmt(x.q)).join(' + ')+(o.items.length>1?' = '+fmt(target):'')+'</b></div>'
-    +pgTable([['Tanggal',pgTxt(x=>x.d)],['Delivery / TO',pgTxt(x=>x.n)],['Qty',x=>fmt(x.q),'num'],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]],o.items)).join('')
+  return '<div class="note"><b>Rekomendasi (jumlahnya pas '+fmt(target)+')</b>'+(c.length?c.map((o,i)=>'<div style="margin-top:8px">'+(i+1)+'. '+(o.j==='G'?'Delivery gantung':o.j==='K'?'Keluar':'Masuk')+': <b>'+o.items.map(x=>fmt(x.q)).join(' + ')+(o.items.length>1?' = '+fmt(target):'')+'</b></div>'
+    +pgTable(cols||[['Tanggal',pgTxt(x=>x.d)],['Delivery / TO',pgTxt(x=>x.n)],['Qty',x=>fmt(x.q),'num'],['Storage bin',pgTxt(x=>x.b)],['User / Conf Pick',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]],o.items)).join('')
     +'<div class="small muted" style="margin-top:6px">Ini hanya kemungkinan dari angkanya. Cek dokumen dan fisiknya dulu.</div>':'<div class="small">Tidak ada gabungan qty yang jumlahnya pas.</div>')+'</div>';
 }
+/* ---------- DELIVERY GANTUNG ---------- */
+let gtDocs=new Map(),gtReady=false,gtOn=false,gtBusy=false,gtLimit=100;
+function gtListen(){
+  if(gtOn)return;gtOn=true;
+  store.listen('gtg',(m,cache)=>{gtDocs=m;if(!cache)gtReady=true;if(tab==='gtg')renderGtg();if(trHook)trHook();},()=>toast('Data delivery gantung gagal dimuat. Cek koneksi.'));
+}
+/* yang dipakai hanya upload terbaru yang sudah tersimpan lengkap */
+function gtNow(){
+  const g=new Map();gtDocs.forEach((d,id)=>{const b=g.get(d.t)||[];b.push([id,d]);g.set(d.t,b);});
+  const t=Array.from(g.keys()).sort((a,b)=>b-a).find(k=>g.get(k).length===g.get(k)[0][1].tot);
+  if(t===undefined)return {rows:[]};
+  const docs=g.get(t).sort((a,b)=>a[0].localeCompare(b[0])),d=docs[0][1];
+  return {rows:docs.flatMap(x=>x[1].items),t:t,file:d.file,by:d.by};
+}
+const GT_COLS=[['Delivery',pgTxt(x=>x.n)],['Sold-To',pgTxt(x=>x.st)],['Name of Sold-To Party',pgTxt(x=>x.nm)],['Material',pgTxt(x=>x.p)],['Delivery Qty',x=>fmt(x.q),'num'],['GI Date',pgTxt(x=>x.d)]];
+function gtParse(buf){
+  const u=new Uint8Array(buf);let rows;
+  if(u[0]===255&&u[1]===254)rows=new TextDecoder('utf-16le').decode(buf).split(/\r?\n/).map(l=>l.split('\t'));
+  else rows=sheetToRows(buf);
+  const key=c=>norm(c).replace(/[^A-Z]/g,'');
+  const h=rows.findIndex(r=>{const k=r.map(key);return k.includes('DELIVERY')&&k.includes('MATERIAL');});
+  if(h<0)return null;
+  const head=rows[h].map(key),c={n:head.indexOf('DELIVERY'),st:head.indexOf('SOLDTO'),nm:head.indexOf('NAMEOFSOLDTOPARTY'),p:head.indexOf('MATERIAL'),q:head.indexOf('DELIVERYQUANTITY'),d:head.indexOf('GIDATE')};
+  if(Object.values(c).some(i=>i<0))return null;
+  const t=v=>String(v==null?'':v).trim(),out=[];
+  rows.slice(h+1).forEach(r=>{
+    const x={j:'G',n:t(r[c.n]),st:t(r[c.st]),nm:t(r[c.nm]),p:t(r[c.p]),q:parseQty(r[c.q]),d:ymd(r[c.d])||''};
+    if(/^\d+$/.test(x.n)&&x.p&&x.q!=null)out.push(x);
+  });
+  return out;
+}
+$('#gtIn').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f||!isAdmin())return;
+  if(!gtReady||gtBusy){toast('Data masih diproses. Tunggu sebentar lalu upload lagi.');return;}
+  gtBusy=true;const box=$('#gtMsg');box.hidden=false;box.textContent='Membaca file...';await tick();
+  try{
+    const rows=gtParse(await f.arrayBuffer());
+    if(!rows||!rows.length){box.textContent='Format file tidak dikenali. Data lama tidak diubah.';return;}
+    const t=Date.now(),tot=Math.ceil(rows.length/500),keep=new Set();
+    for(let i=0;i<tot;i++){
+      box.textContent='Menyimpan bagian '+(i+1)+' dari '+tot+'...';
+      const id='g'+t+'_'+String(i).padStart(4,'0'),doc={t:t,tot:tot,file:f.name,by:userName(),items:rows.slice(i*500,(i+1)*500)};
+      await store.set('gtg',id,doc);gtDocs.set(id,doc);keep.add(id);
+    }
+    for(const id of Array.from(gtDocs.keys()))if(!keep.has(id)){await store.del('gtg',id);gtDocs.delete(id);}
+    box.innerHTML='Data diganti: <b>'+fmt(rows.length)+'</b> baris dari '+esc(f.name)+'.';
+  }catch(err){console.error(err);box.textContent='Upload belum selesai. Cek koneksi lalu upload file yang sama lagi.';}
+  finally{gtBusy=false;renderGtg();}
+});
+function renderGtg(){
+  gtListen();
+  const g=gtNow(),q=norm($('#gtQ').value),a=g.rows.filter(x=>!q||norm([x.n,x.st,x.nm,x.p].join(' ')).indexOf(q)>=0);
+  $('#gtInfo').textContent=g.t?'Data: '+g.file+' · diupload '+fmtTime(g.t)+' oleh '+(g.by||'-')+' · '+fmt(g.rows.length)+' baris':'';
+  $('#gtList').innerHTML=!gtReady?'<div class="note small">Memuat data...</div>':!a.length?'<div class="note small">Belum ada data.</div>':
+    pgTable(GT_COLS,a.slice(0,gtLimit))+(a.length>gtLimit?'<button class="btn block" type="button">Tampilkan lebih banyak</button>':'');
+  const m=$('#gtList button');if(m)m.onclick=()=>{gtLimit+=200;renderGtg();};
+}
+$('#gtQ').addEventListener('input',()=>{gtLimit=100;renderGtg();});
+
+/* bagian delivery gantung di Telusuri */
+function trGantung(box,p,target){
+  if(!gtReady){box.innerHTML='<div class="note small">Memuat delivery gantung...</div>';return;}
+  const g=gtNow(),k=keyOf(p),a=g.rows.filter(x=>keyOf(x.p)===k);
+  if(!a.length){box.innerHTML='<div class="note small">Tidak ada delivery gantung untuk part ini.</div>';return;}
+  const tot=new Map();a.forEach(x=>tot.set(x.n,round((tot.get(x.n)||0)+x.q)));
+  const gap=x=>round(Math.min(Math.abs(x.q-target),Math.abs(tot.get(x.n)-target)));
+  if(target)a.sort((x,y)=>gap(x)-gap(y));
+  const note=x=>x.q===target?'<b>Qty pas</b>':tot.get(x.n)===target?'<b>Total DO pas</b>':'beda '+fmt(gap(x));
+  box.innerHTML=pgReko(a,target,GT_COLS)+'<div class="small muted" style="margin:10px 0 6px">'+(target?'Selisih '+fmt(target)+': yang paling mendekati ada di atas. ':'')+fmt(a.length)+' delivery gantung, total qty '+fmt(a.reduce((t,x)=>t+x.q,0))+' (upload '+esc(fmtTime(g.t))+').</div>'
+    +pgTable((target?[['Kecocokan',note]]:[]).concat(GT_COLS),a.slice(0,300));
+}
+
 /* pergerakan di Telusuri: diurutkan dari qty (atau total per Delivery/TO) yang paling dekat dengan selisih */
 function trMove(box,p,w,target,lim,oldH){
   if(!pgAll().length){box.innerHTML=pgReady?oldH:'<div class="note small">Memuat data...</div>';return;}
@@ -2309,20 +2394,21 @@ function trMove(box,p,w,target,lim,oldH){
   draw();
 }
 function traceSheet(p,hist,wh){
-  pgListen();const w=hist?'':norm(wh);
+  pgListen();gtListen();const w=hist?'':norm(wh);
   const H=hist?D.hist.get(hisSel):null,k=keyOf(p),rows=(hist&&hisRows?hisRows:repRows(true,true)).filter(r=>keyOf(r.p)===k);
   const lim=H?dayKey(H.at):'';const mv=mvFor(p).filter(x=>!lim||!x.t||x.t<=lim).sort((a,b)=>(b.t||'').localeCompare(a.t||''));
   const dt=t=>t?t.slice(8)+'/'+t.slice(5,7)+'/'+t.slice(0,4):'-',v=x=>x==null?'-':fmt(x);
   const locH=rows.length?'<table class="tr"><tr><th>Lokasi</th><th>Stok</th><th>Hitung</th><th>Penghitung</th><th>Selisih</th></tr>'+rows.map(r=>'<tr><td>'+esc(r.l||'(tanpa lokasi)')+(r.w?'<div class="small muted">WH '+esc(r.w)+'</div>':'')+(r.out?'<div class="small muted">di luar STO</div>':!hist&&rcPull().set.has(r.key)?'<div><span class="badge rc">Ditarik</span></div>':'')+'</td><td>'+fmt(r.sys)+'</td><td>'+v(r.fin)+'</td><td>'+esc(r.cb||'-')+'</td><td><span class="diff '+r.st+'">'+(r.st==='pending'?(r.out?'-':'Belum'):r.st==='ok'?'0':sgn(r.diff))+'</span></td></tr>').join('')+'</table>':'<div class="muted small">Part tidak ada di database.</div>';
   const tot=mv.reduce((a,x)=>a+x.q,0);
   const mvH=mv.length?'<div class="small muted">'+fmt(mv.length)+' pergerakan, total qty '+fmt(tot)+'</div><table class="tr"><tr><th>Tanggal</th><th>Petugas</th><th>Qty</th><th>Lokasi</th></tr>'+mv.slice(0,200).map(x=>'<tr><td>'+dt(x.t)+(x.k==='in'?' · Masuk':x.k==='out'?' · Keluar':'')+'</td><td>'+esc(x.u||'-')+'</td><td>'+fmt(x.q)+'</td><td>'+esc(x.f?x.f+' → ':'')+esc(x.l||'-')+'</td></tr>').join('')+'</table>':'<div class="note small">Belum ada data mutasi untuk part ini. Impor file mutasi lewat MENU STO MOVE, Impor Excel mutasi.</div>';
-  const s=openSheet('<h2>Telusuri Selisih</h2>'+(H?'<div class="small muted">Dari riwayat: '+esc(H.name||'Opname')+'</div>':'')+'<div class="mono">'+esc(p)+'</div><div class="small muted">'+esc(rows[0]?rows[0].d:'')+'</div><h3>Ada di lokasi</h3>'+locH+'<div id="trPrev"></div><h3>Pergerakan</h3><div id="trMv"></div><button id="trX" class="btn block" type="button">Tutup</button>');
+  const s=openSheet('<h2>Telusuri Selisih</h2>'+(H?'<div class="small muted">Dari riwayat: '+esc(H.name||'Opname')+'</div>':'')+'<div class="mono">'+esc(p)+'</div><div class="small muted">'+esc(rows[0]?rows[0].d:'')+'</div><h3>Ada di lokasi</h3>'+locH+'<h3>Riwayat</h3><div class="trc">'+[['g','Delivery Gantung'],['m','Barang Masuk &amp; Keluar'],['a','Keseluruhan']].map(c=>'<button type="button" data-c="'+c[0]+'" aria-pressed="'+(c[0]==='g')+'">'+c[1]+'</button>').join('')+'</div><div id="trGt"><h4>Delivery Gantung</h4><div id="trGtB"></div></div><div id="trMvW" hidden><h4>Barang Masuk &amp; Keluar</h4><div id="trMv"></div></div><div id="trPrev"></div><button id="trX" class="btn block" type="button">Tutup</button>');
   $('#trX',s).onclick=closeSheet;
   {const sh=s.matches('.sheet')?s:$('.sheet',s);if(sh)sh.classList.add('wide');}
   s.dataset.prevp=p;s.dataset.hist=hist?'1':'';s.dataset.wh=w;
   const target=Math.abs(round(rows.filter(r=>r.st!=='pending'&&(!w||norm(r.w)===w)).reduce((t,r)=>t+(Number(r.diff)||0),0)));
-  const mvDraw=()=>{const box=$('#trMv',s);if(!box||!box.isConnected){if(trHook===mvDraw)trHook=null;return;}trMove(box,p,w,target,lim,mvH);};
+  const mvDraw=()=>{const box=$('#trMv',s);if(!box||!box.isConnected){if(trHook===mvDraw)trHook=null;return;}trMove(box,p,w,target,lim,mvH);trGantung($('#trGtB',s),p,target);};
   trHook=mvDraw;mvDraw();
+  $$('.trc button',s).forEach(b=>b.onclick=()=>{const c=b.dataset.c;$$('.trc button',s).forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));$('#trGt',s).hidden=c==='m';$('#trMvW',s).hidden=c==='g';});
   const draw=()=>{const box=$('#trPrev',s);if(!box||!box.isConnected){if(prevHook===draw)prevHook=null;return;}box.innerHTML=prevHTML(p,null,PREV_N,H?H.at:0);};
   prevHook=draw;draw();
 }
