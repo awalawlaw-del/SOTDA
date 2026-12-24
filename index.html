@@ -383,6 +383,20 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
       <div id="cclBody" class="list"></div>
     </section>
 
+    <section id="v-pgk" class="view" hidden>
+      <div class="panel"><h2 style="font-size:24px">Barang Masuk &amp; Keluar</h2>
+        <div class="small muted">Masuk: file Receiving. Keluar: file Pick Pack (H50 pakai Conf Pick Date, H5A/H5B pakai Shipment Date; baris tanpa tanggal tidak diambil). Data yang sudah pernah diupload (nomor TO/Delivery + part + qty sama) otomatis ditolak.</div>
+        <div class="tools"><label class="btn pri" for="pgIn">Upload barang masuk</label><input id="pgIn" type="file" accept=".xlsx,.xls,.csv" hidden>
+        <label class="btn pri" for="pgOut">Upload barang keluar</label><input id="pgOut" type="file" accept=".xlsx,.xls,.csv" hidden></div>
+        <div id="pgMsg" class="note small" role="status" hidden></div></div>
+      <div class="seg" id="pgTabs" role="group" aria-label="Jenis pergerakan"><button type="button" data-m="K" aria-pressed="true">Keluar</button><button type="button" data-m="M" aria-pressed="false">Masuk</button></div>
+      <div class="tools"><select id="pgWh" aria-label="WH"><option value="">Semua WH</option><option>H50</option><option>H5A</option><option>H5B</option></select><input id="pgDate" type="date" aria-label="Tanggal"></div>
+      <input id="pgQ" type="search" placeholder="Cari delivery, TO, material, user, bin" aria-label="Cari">
+      <button id="pgExp" class="btn block" type="button">Ekspor ke Excel</button>
+      <div id="pgList" class="list"></div>
+      <div class="panel"><h2 style="font-size:20px">Riwayat upload</h2><div id="pgHist" class="list"></div></div>
+    </section>
+
     <section id="v-rep" class="view" hidden>
       <div class="tiles" id="repTiles"></div>
       <button id="repWipe" class="btn dan block" type="button" hidden>Hapus semua data</button>
@@ -403,6 +417,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
     <button class="tab" data-t="mvl" data-admin><svg viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg>Pindah Lokasi</button>
     <button class="tab" data-t="sto" data-admin><svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>MENU STO MOVE</button>
     <button class="tab" data-t="lok" data-admin><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><path d="M9 10h6M12 7v6"/></svg>MENU STO LOKASI</button>
+    <button class="tab" data-t="pgk" data-admin><svg viewBox="0 0 24 24"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg>Barang Masuk &amp; Keluar</button>
     <button class="tab" data-t="hit"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3M8 12l3 3 5-6"/></svg>Hitung</button>
     <button class="tab" data-t="ban"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M18 8v6M15 11h6"/></svg>Bantuan</button>
     <button class="tab" data-t="rcs" data-admin><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Stok Recount</button>
@@ -897,11 +912,115 @@ function enter(){
   whatsNew();
 }
 
+/* ---------- BARANG MASUK & KELUAR ---------- */
+let pgDocs=new Map(),pgReady=false,pgOn=false,pgBusy=false,pgJenis='K',pgLimit=100;
+const pgKey=x=>[x.j,norm(x.n),norm(x.p),x.q].join('|');
+const pgAll=()=>{const a=[];pgDocs.forEach(d=>(d.items||[]).forEach(x=>a.push(x)));return a;};
+function pgListen(){
+  if(pgOn)return;pgOn=true;
+  store.listen('pgk',(m,cache)=>{pgDocs=m;if(!cache)pgReady=true;if(tab==='pgk')renderPgk();else if(tab==='his'&&hisSel)renderHis();},()=>toast('Data barang masuk/keluar gagal dimuat. Cek koneksi.'));
+}
+/* baris dianggap sudah ada hanya terhadap data yang TERSIMPAN; baris kembar di dalam satu file tetap masuk */
+function pgNew(rows){
+  const have=new Map();pgAll().forEach(x=>{const k=pgKey(x);have.set(k,(have.get(k)||0)+1);});
+  return rows.filter(x=>{const k=pgKey(x),n=have.get(k)||0;if(n>0){have.set(k,n-1);return false;}return true;});
+}
+function pgParse(rows,j){
+  const head=(rows[0]||[]).map(c=>norm(c).replace(/[^A-Z0-9]/g,''));
+  const col=(...names)=>{for(const n of names){const i=head.indexOf(n);if(i>=0)return i;}return -1;};
+  const c=j==='K'
+    ?{w:col('WHNO','WHN','WH'),n:col('DELIVERY'),p:col('MATERIAL'),q:col('QTY'),u:col('CONFPICKUSER'),s:col('SHIPMENTUSER'),b:col('STORAGEBIN'),dp:col('CONFPICKDATE'),ds:col('SHIPMENTDATE')}
+    :{n:col('TRANSFERORDERNUMBER','TONUMBER'),p:col('MATERIAL'),q:col('ACTUALQTY','QTY'),u:col('USER'),b:col('DESTSTORAGEBIN'),d:col('CONFIRMATIONDATE')};
+  const miss=Object.keys(c).filter(k=>c[k]<0);
+  if(miss.length)return {err:'Kolom di file tidak lengkap. Pastikan ini file '+(j==='K'?'Pick Pack':'Receiving')+'.'};
+  const out=[];let skip=0;
+  const t=v=>String(v==null?'':v).trim();
+  rows.slice(1).forEach(r=>{
+    if(!r.some(v=>t(v)!==''))return;
+    const w=j==='K'?norm(r[c.w]):'';
+    const dc=j==='M'?c.d:w==='H50'?c.dp:isDepot(w)?c.ds:-1;
+    const d=dc>=0&&r[dc]!==''?ymd(r[dc]):'';
+    const x={j:j,w:w,n:t(r[c.n]),p:t(r[c.p]),q:parseQty(r[c.q]),u:t(r[c.u]),s:j==='K'?t(r[c.s]):'',b:t(r[c.b]),d:d||''};
+    if(!x.d||!x.n||!x.p||x.q==null){skip++;return;}
+    out.push(x);
+  });
+  return {rows:out,skip:skip};
+}
+async function pgUpload(e,j){
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(!isAdmin())return;
+  if(!pgReady){toast('Data lama masih dimuat. Tunggu sebentar lalu upload lagi.');return;}
+  if(pgBusy){toast('Upload sebelumnya masih berjalan.');return;}
+  if(typeof XLSX==='undefined'){toast('Pembaca Excel belum termuat. Muat ulang halaman.');return;}
+  pgBusy=true;const box=$('#pgMsg');box.hidden=false;box.textContent='Membaca file...';await tick();
+  try{
+    const res=pgParse(sheetToRows(await f.arrayBuffer()),j);
+    if(res.err){box.textContent=res.err;return;}
+    const add=pgNew(res.rows),dup=res.rows.length-add.length,batch=Date.now();
+    for(let i=0;i<add.length;i+=500){
+      box.textContent='Menyimpan '+fmt(i)+' dari '+fmt(add.length)+' baris...';
+      const id='u'+batch+'_'+String(i/500).padStart(4,'0');
+      const doc={t:batch,file:f.name,by:userName(),j:j,items:add.slice(i,i+500)};
+      await store.set('pgk',id,doc);pgDocs.set(id,doc);
+    }
+    box.innerHTML='<b>'+fmt(add.length)+'</b> baris ditambahkan, <b>'+fmt(dup)+'</b> ditolak karena sudah ada, <b>'+fmt(res.skip)+'</b> dilewati (tanpa tanggal / data tidak lengkap / WH lain).';
+    pgJenis=j;$$('#pgTabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===j?'true':'false'));
+  }catch(err){
+    console.error(err);box.textContent='Upload gagal. Cek koneksi lalu upload file yang sama lagi; yang sudah tersimpan tidak akan dobel.';
+  }finally{pgBusy=false;renderPgk();}
+}
+function pgFiltered(){
+  const q=norm($('#pgQ').value),w=pgJenis==='K'?$('#pgWh').value:'',d=$('#pgDate').value;
+  return pgAll().filter(x=>x.j===pgJenis&&(!w||x.w===w)&&(!d||x.d===d)&&(!q||norm([x.n,x.p,x.u,x.s,x.b].join(' ')).indexOf(q)>=0)).sort((a,b)=>b.d.localeCompare(a.d));
+}
+function renderPgk(){
+  pgListen();$('#pgWh').hidden=pgJenis!=='K';
+  const a=pgFiltered(),K=pgJenis==='K';
+  $('#pgList').innerHTML=!pgReady?'<div class="note small">Memuat data...</div>':!a.length?'<div class="note small">Belum ada data.</div>':
+    '<div class="small muted">'+fmt(a.length)+' baris, total qty '+fmt(a.reduce((t,x)=>t+x.q,0))+'</div>'
+    +a.slice(0,pgLimit).map(x=>'<div class="row"><div class="rm"><b>'+pnLink(x.p)+'</b> · Qty '+fmt(x.q)+'<div class="ds mono">'+(K?'Delivery ':'TO ')+esc(x.n)+' · '+esc(x.d)+(x.w?' · '+esc(x.w):'')+' · Bin '+esc(x.b||'-')+'</div><div class="ds">'+(K?'Conf Pick: '+esc(x.u||'-')+' · Shipment: '+esc(x.s||'-'):'User: '+esc(x.u||'-'))+'</div></div></div>').join('')
+    +(a.length>pgLimit?'<button id="pgMore" class="btn block" type="button">Tampilkan lebih banyak</button>':'');
+  const m=$('#pgMore');if(m)m.onclick=()=>{pgLimit+=100;renderPgk();};
+  const h=new Map();pgDocs.forEach((d,id)=>{const g=h.get(d.t)||{t:d.t,file:d.file,by:d.by,j:d.j,n:0,ids:[]};g.n+=(d.items||[]).length;g.ids.push(id);h.set(d.t,g);});
+  $('#pgHist').innerHTML=Array.from(h.values()).sort((a,b)=>b.t-a.t).map(g=>'<div class="row"><div class="rm"><b>'+(g.j==='K'?'Keluar':'Masuk')+'</b> · '+fmt(g.n)+' baris<div class="ds">'+esc(g.file)+' · '+fmtTime(g.t)+' · '+esc(g.by||'')+'</div></div><button class="btn dan" type="button" data-del="'+g.t+'">Hapus</button></div>').join('')||'<div class="small muted">Belum ada upload.</div>';
+  $$('#pgHist [data-del]').forEach(b=>b.onclick=async()=>{
+    if(!isAdmin()||pgBusy||!window.confirm('Hapus data dari upload ini?'))return;
+    const g=h.get(+b.dataset.del);
+    await safe(async()=>{for(const id of g.ids){await store.del('pgk',id);pgDocs.delete(id);}},'Gagal menghapus.');renderPgk();
+  });
+}
+$('#pgIn').addEventListener('change',e=>pgUpload(e,'M'));
+$('#pgOut').addEventListener('change',e=>pgUpload(e,'K'));
+['pgQ','pgWh','pgDate'].forEach(i=>$('#'+i).addEventListener('input',()=>{pgLimit=100;renderPgk();}));
+$$('#pgTabs button').forEach(b=>b.addEventListener('click',()=>{pgJenis=b.dataset.m;pgLimit=100;$$('#pgTabs button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));renderPgk();}));
+$('#pgExp').addEventListener('click',()=>{
+  const a=pgFiltered(),K=pgJenis==='K';if(!a.length){toast('Tidak ada data untuk diekspor.');return;}
+  const aoa=[K?['WH','Tanggal','Delivery','Material','Qty','Conf Pick User','Shipment User','Storage bin']:['Tanggal','TO Number','Material','Qty','User','Storage bin']].concat(a.map(x=>K?[x.w,x.d,x.n,x.p,x.q,x.u,x.s,x.b]:[x.d,x.n,x.p,x.q,x.u,x.b]));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,sheetOf(aoa,[12,14,18,22,10,18,18,16]),K?'Keluar':'Masuk');
+  saveXlsx(wb,(K?'barang-keluar-':'barang-masuk-')+new Date().toISOString().slice(0,10)+'.xlsx');
+});
+
+/* pergerakan per part untuk Riwayat STO: sampai tanggal opname disimpan */
+function pgIndex(at){
+  const end=dayKey(at),m=new Map();
+  pgAll().forEach(x=>{if(x.d>end)return;const k=keyOf(x.p);let a=m.get(k);if(!a)m.set(k,a=[]);a.push(x);});
+  return m;
+}
+/* barang masuk (file Receiving) tidak punya WH, jadi dicocokkan dari part number saja */
+const pgOf=(ix,r)=>(ix.get(keyOf(r.p))||[]).filter(x=>x.j==='M'||!r.w||x.w===norm(r.w)).sort((a,b)=>b.d.localeCompare(a.d));
+function pgHTML(a){
+  if(!a.length)return '';
+  const sum=j=>fmt(a.reduce((t,x)=>t+(x.j===j?x.q:0),0));
+  return '<details class="small" style="padding:4px 12px 10px"><summary>Pergerakan: masuk <b>'+sum('M')+'</b> · keluar <b>'+sum('K')+'</b> ('+fmt(a.length)+' transaksi)</summary>'
+    +a.slice(0,20).map(x=>'<div class="mono">'+esc(x.d)+' · '+(x.j==='M'?'MASUK':'KELUAR')+' '+fmt(x.q)+' · '+(x.j==='M'?'TO ':'DO ')+esc(x.n)+' · '+esc(x.b||'-')+' · '+esc(x.j==='M'?x.u||'-':(x.u||'-')+' / '+(x.s||'-'))+'</div>').join('')
+    +(a.length>20?'<div class="muted">20 terbaru ditampilkan. Semua ada di Ekspor Excel.</div>':'')+'</details>';
+}
+
 /* ---------- navigasi ---------- */
 function go(t){
   tab=t;
   $$('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t?'page':'false'));
-  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp','ccl'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
+  ['msg','db','loc','mvl','sto','lok','his','hit','ban','rcs','rec','rru','rep','rpp','ccl','pgk'].forEach(x=>{$('#v-'+x).hidden=x!==t;});
   renderActive();window.scrollTo(0,0);
 }
 $$('.tab').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
@@ -911,7 +1030,7 @@ function renderActive(){
   checkUpdate();checkMsg();
   $('#userBtn').textContent=userName();
   $$('.tab[data-admin]').forEach(b=>{b.hidden=!isAdmin();});$('#locBtn').hidden=!isAdmin();$('#asgBtn').hidden=!isAdmin();$('#scopeBtn').hidden=!isAdmin();scopeBanner();['dbWipe','mvBtn','hitWipe','recWipe','repWipe','recAsg','recPullBtn','rcsWipe'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=!isAdmin();});const xl=document.querySelector('label[for=xlsIn]');if(xl)xl.hidden=!isAdmin();
-  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep,ccl:renderCcl})[tab]();
+  ({msg:renderMsg,db:renderDb,loc:renderLoc,mvl:()=>{},sto:renderSto,lok:renderLok,his:renderHis,hit:()=>{fillWho('hit');hitC.render();},ban:()=>{renderBanInfo();banC.render();},rpp:renderRpp,rec:()=>{fillWho('rec');recC.render();renderRecInfo();},rcs:renderRcs,rru:()=>{fillWho('rru');renderRruSel();rruC.render();},rep:renderRep,ccl:renderCcl,pgk:renderPgk})[tab]();
 }
 
 /* ---------- DATABASE ---------- */
@@ -2329,7 +2448,7 @@ function newOpnameSheet(){
 }
 function hisClose(){if(hisUn){hisUn();hisUn=null;}hisSel=null;hisRows=null;hisIds=[];}
 function openHis(id){
-  hisClose();hisSel=id;hisTab='plus';hisLimit=60;$('#hisQ').value='';
+  hisClose();pgListen();hisSel=id;hisTab='plus';hisLimit=60;$('#hisQ').value='';
   hisUn=store.listen('hr-'+id,m=>{
     hisIds=Array.from(m.keys()).sort();const rows=[];
     hisIds.forEach(k=>((m.get(k)||{}).items||[]).forEach((o,i)=>rows.push(Object.assign(hRow(o),{hid:id+'|'+k+'|'+i}))));
@@ -2386,7 +2505,8 @@ function renderHisDetail(){
   if(q)list=list.filter(r=>norm(r.p).includes(q)||norm(r.d).includes(q)||norm(r.l).includes(q)||norm(r.cb).includes(q)||norm(r.a?pn(r.a):'').includes(q));
   if(!list.length){body.innerHTML=empty('Tidak ada part di kelompok ini.');return;}
   const show=list.slice(0,hisLimit);
-  body.innerHTML=show.map(r=>repRowHTML(r,pn)).join('')+(list.length>show.length?'<button class="btn block" type="button" id="hisMore">Tampilkan lebih banyak ('+fmt(list.length-show.length)+' lagi)</button>':'');
+  const ix=pgIndex(H.at);
+  body.innerHTML=show.map(r=>repRowHTML(r,pn)+pgHTML(pgOf(ix,r))).join('')+(list.length>show.length?'<button class="btn block" type="button" id="hisMore">Tampilkan lebih banyak ('+fmt(list.length-show.length)+' lagi)</button>':'');
 }
 $('#hisDay').addEventListener('change',e=>{hisDay=e.target.value;renderHisList();});
 $('#hisList').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b)openHis(b.dataset.h);});
@@ -2400,6 +2520,10 @@ $('#hisExp').addEventListener('click',()=>{
   if(typeof XLSX==='undefined'){toast('Pembaca Excel belum termuat. Muat ulang halaman.');return;}
   const pn=a=>(H.pics&&H.pics[a])||'';
   const wb=reportWB(hisRows,pn,[['Riwayat STO: '+(H.name||'')],['Disimpan',fmtFull(H.at)],['Oleh',H.by||'']]);
+  if(!pgReady){toast('Data pergerakan masih dimuat. Coba ekspor lagi sebentar.');return;}
+  const ix=pgIndex(H.at),seen=new Set(),mv=[['Part number','Tanggal','Jenis','Qty','TO / Delivery','WH','Storage bin','User / Conf Pick User','Shipment User']];
+  hisRows.forEach(r=>pgOf(ix,r).forEach(x=>{if(!seen.has(x)){seen.add(x);mv.push([x.p,x.d,x.j==='M'?'Masuk':'Keluar',x.q,x.n,x.w,x.b,x.u,x.s]);}}));
+  XLSX.utils.book_append_sheet(wb,sheetOf(mv,[22,12,9,8,18,6,16,20,18]),'Pergerakan');
   saveXlsx(wb,'riwayat-sto-'+(String(H.name||'opname').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'opname')+'.xlsx');
 });
 $('#hisDel').addEventListener('click',async()=>{
