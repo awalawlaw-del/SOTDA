@@ -402,7 +402,7 @@ input[type=date]{width:100%;min-height:46px;padding:10px 12px;border:1px solid v
         <div id="pgMsg" class="note small" role="status" hidden></div></div>
       <div class="seg" id="pgTabs" role="group" aria-label="Jenis pergerakan"><button type="button" data-m="K" aria-pressed="true">Keluar</button><button type="button" data-m="M" aria-pressed="false">Masuk</button></div>
       <div class="tools"><select id="pgWh" aria-label="WH"><option value="">Semua WH</option><option>H50</option><option>H5A</option><option>H5B</option></select><input id="pgDate" type="date" aria-label="Tanggal"></div>
-      <input id="pgQ" type="search" placeholder="Cari delivery, TO, material, user, bin" aria-label="Cari">
+      <input id="pgQ" type="search" placeholder="Cari part number untuk rekap lokasi, atau delivery, TO, user, bin" aria-label="Cari">
       <button id="pgExp" class="btn block" type="button">Ekspor ke Excel</button>
       <div id="pgList" class="list"></div>
       <div class="panel"><h2 style="font-size:20px">Riwayat upload</h2><div id="pgHist" class="list"></div></div>
@@ -994,13 +994,32 @@ function pgFiltered(){
   const q=norm($('#pgQ').value),w=pgJenis==='K'?$('#pgWh').value:'',d=$('#pgDate').value;
   return pgAll().filter(x=>x.j===pgJenis&&(!w||x.w===w)&&(!d||x.d===d)&&(!q||norm([x.n,x.p,x.u,x.s,x.b].join(' ')).indexOf(q)>=0)).sort((a,b)=>b.d.localeCompare(a.d));
 }
+/* rekap lokasi per part dari semua barang masuk & keluar (tidak ikut filter tab, WH, tanggal) */
+function pgRekap(){
+  const q=keyOf($('#pgQ').value);if(!q||q.length<5)return '';
+  const parts=new Map();
+  pgAll().forEach(x=>{const k=keyOf(x.p);if(k.indexOf(q)<0)return;let a=parts.get(k);if(!a)parts.set(k,a=[]);a.push(x);});
+  if(!parts.size||parts.size>3)return '';
+  const dt=t=>t?t.slice(8)+'/'+t.slice(5,7)+'/'+t.slice(0,4):'-';
+  return Array.from(parts,([k,a])=>{
+    const sto=new Map();MS.list.forEach(it=>{if(keyOf(it.p)===k&&it.l&&inScope(ik(it)))sto.set(norm(it.l),it.l);});
+    const locs=new Map();
+    a.forEach(x=>{const n=norm(x.b||'');let o=locs.get(n);if(!o){o={n:n,l:x.b||'(tanpa bin)',w:new Set(),m:0,k:0,t:0,d:''};locs.set(n,o);}
+      if(x.w)o.w.add(x.w);if(x.j==='M')o.m+=x.q;else o.k+=x.q;o.t++;if(x.d>o.d)o.d=x.d;});
+    const rows=Array.from(locs.values()).sort((x,y)=>(sto.has(x.n)?1:0)-(sto.has(y.n)?1:0)||y.d.localeCompare(x.d));
+    const lain=rows.filter(o=>!sto.has(o.n)).length;
+    return '<div class="panel"><b>Riwayat lokasi</b> '+pnLink(a[0].p)
+      +'<div class="small muted">Pernah tercatat di '+fmt(rows.length)+' lokasi, '+fmt(lain)+' di antaranya di luar lokasi yang sedang di-STO.'+(sto.size?' Lokasi di-STO: '+esc(Array.from(sto.values()).join(', '))+'.':'')+'</div>'
+      +pgTable([['Lokasi',o=>'<b>'+esc(o.l)+'</b>'],['Status',o=>sto.has(o.n)?'Sedang di-STO':'<span class="badge pick">Lokasi lain</span>'],['WH',o=>esc(Array.from(o.w).join(', ')||'-')],['Total masuk',o=>fmt(round(o.m)),'num'],['Total keluar',o=>fmt(round(o.k)),'num'],['Transaksi',o=>fmt(o.t),'num'],['Terakhir',o=>dt(o.d)]],rows)+'</div>';
+  }).join('');
+}
 function renderPgk(){
   pgListen();$('#pgWh').hidden=pgJenis!=='K';
   const a=pgFiltered(),K=pgJenis==='K';
-  $('#pgList').innerHTML=!pgReady?'<div class="note small">Memuat data...</div>':!a.length?'<div class="note small">Belum ada data.</div>':
+  $('#pgList').innerHTML=!pgReady?'<div class="note small">Memuat data...</div>':pgRekap()+(!a.length?'<div class="note small">Belum ada data.</div>':
     '<div class="small muted">'+fmt(a.length)+' baris, total qty '+fmt(a.reduce((t,x)=>t+x.q,0))+'</div>'
     +pgTable([['Tanggal',pgTxt(x=>x.d)]].concat(K?[['WH',pgTxt(x=>x.w)]]:[],[[K?'Delivery':'TO Number',pgTxt(x=>x.n)],['Material',x=>pnLink(x.p)],['Qty',x=>fmt(x.q),'num']],K?[['Conf Pick User',pgTxt(x=>x.u)],['Shipment User',pgTxt(x=>x.s)]]:[['User',pgTxt(x=>x.u)]],[['Storage bin',pgTxt(x=>x.b)]]),a.slice(0,pgLimit))
-    +(a.length>pgLimit?'<button id="pgMore" class="btn block" type="button">Tampilkan lebih banyak</button>':'');
+    +(a.length>pgLimit?'<button id="pgMore" class="btn block" type="button">Tampilkan lebih banyak</button>':''));
   const m=$('#pgMore');if(m)m.onclick=()=>{pgLimit+=100;renderPgk();};
   const h=new Map();pgDocs.forEach((d,id)=>{const g=h.get(d.t)||{t:d.t,file:d.file,by:d.by,j:d.j,n:0,ids:[]};g.n+=(d.items||[]).length;g.ids.push(id);h.set(d.t,g);});
   $('#pgHist').innerHTML=Array.from(h.values()).sort((a,b)=>b.t-a.t).map(g=>'<div class="row"><div class="rm"><b>'+(g.j==='K'?'Keluar':'Masuk')+'</b> · '+fmt(g.n)+' baris<div class="ds">'+esc(g.file)+' · '+fmtTime(g.t)+' · '+esc(g.by||'')+'</div></div><button class="btn dan" type="button" data-del="'+g.t+'">Hapus</button></div>').join('')||'<div class="small muted">Belum ada upload.</div>';
