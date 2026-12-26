@@ -782,7 +782,7 @@ function rcPullBuild(on){
       const seeds=[],seedK=new Set();
       arr.forEach(it=>{
         const k=ik(it),c=D.counts.get(k);
-        if(c&&inScope(k)){const rs=rcsBase(k,it.q),sys=rs?rs.q:it.q,d=round(c.q-sys);if(d!==0){seeds.push({it:it,d:d,s:Math.abs(d)});seedK.add(k);}}
+        if(c&&inScope(k)){const rs=rcsBase(k,it.q),sys=rs?rs.q:it.q,raw=round(c.q-sys),q=round(notesOf(k).reduce((t,x)=>t+Math.abs(Number(x.q)||0),0)),d=!raw||!q?raw:round(raw<0?raw+q:raw-q);if(d!==0){seeds.push({it:it,d:d,s:Math.abs(d)});seedK.add(k);}}
       });
       if(!seeds.length)return;
       const sib=(rcsBy.get(keyOf(arr[0].p)+'|'+w)||[]).filter(x=>!seedK.has(x.k));
@@ -819,20 +819,20 @@ function rcPullPick(B,pct){
 function rcPullCalc(pct,on){return rcPullPick(rcPullBuild(on),pct);}
 let _rpS=null,_rpV=null;
 function rcPull(){
-  const sig=[D.counts,D.rcs,M,D.scopeSet,D.meta];
+  const sig=[D.counts,D.rcs,M,D.scopeSet,D.meta,D.rnotes];
   if(_rpS&&_rpS.every((x,i)=>x===sig[i]))return _rpV;
   const cfg=rcPullCfg();
   _rpV=rcPullCalc(cfg.pct,cfg.on);
   _rpS=sig;return _rpV;
 }
 /* part yang perlu di-recount dan belum direcount: terpilih sesuai persentase (selisih di Hitung, atau ditarik dari lokasi lain) */
-const needRec=r=>r.rec===null&&!r.ok&&rcPull().pick.has(r.key);
+const needRec=r=>r.rec===null&&!r.ok&&!recOk(r)&&rcPull().pick.has(r.key);
 function pullTag(k){
   const f=rcPull().from.get(k);if(!f)return '';
   return '<div class="meta"><span class="badge rc">Ditarik</span><span>part ini selisih di lokasi '+esc(f.slice(0,3).join(', '))+(f.length>3?' +'+(f.length-3)+' lagi':'')+'</span></div>';
 }
 /* Report: qty delivery di catatan menutup selisih. Pas = Sesuai, tidak pas = sisanya yang jadi selisih.
-   Menu Hitung dan Recount tetap memakai selisih hitungan asli. */
+   Menu Recount ikut: part yang selisihnya pas tertutup catatan keluar dari daftar. Menu Hitung tetap memakai hitungan asli. */
 function adjDN(rows){
   rows.forEach(r=>{
     if(r.st!=='plus'&&r.st!=='minus')return;
@@ -1596,13 +1596,13 @@ async function okMany(keys){
   if(await safe(()=>par(keys,k=>store.set('recok-'+sid,k,{by:by,at:at}))))toast(fmt(keys.length)+' part di-OK');
 }
 const okOne=k=>okMany([k]);
-/* sudah direcount dan selisih akhir 0: selesai, keluar dari Recount dan Recount Ulang, tampil di Report sebagai Sesuai */
-const recOk=r=>r.rec!==null&&r.diff===0;
+/* sudah direcount dan selisih akhir 0, atau selisih sudah tertutup qty catatan delivery: selesai, keluar dari Recount dan Recount Ulang, tampil di Report sebagai Sesuai */
+const recOk=r=>r.st==='ok'&&(r.rec!==null||!!r.dn);
 const recC=LocCounter('rec',{
   scope:()=>{
     const m=new Map();
     const P=rcPull();
-    buildReport(true).forEach(r=>{
+    repRows(true).forEach(r=>{
       if(D.rok.has(r.key)||recOk(r))return;
       if(!P.pick.has(r.key)&&r.rec===null)return;
       const it=itemOf(r.key);
@@ -1624,7 +1624,7 @@ const recC=LocCounter('rec',{
 const rruC=LocCounter('rru',{
   scope:()=>{
     const m=new Map(),N=rruN;rruRows=new Map();
-    buildReport(true).forEach(r=>{
+    repRows(true).forEach(r=>{
       if(D.rok.has(r.key)||!r.rn||recOk(r))return;
       const has=r.rh.some(h=>h.n===N);
       if(!has&&!(r.rn===N-1&&r.diff!==0))return;
@@ -1667,7 +1667,7 @@ function recWho(k){
 function renderRecInfo(){
   const e=$('#recInfo');if(!e)return;
   if(!isAdmin()){e.hidden=true;return;}
-  const rows=buildReport(true);let h50=0,h50n=0,dep=0,depn=0;
+  const rows=repRows(true);let h50=0,h50n=0,dep=0,depn=0;
   rows.forEach(r=>{
     if(!needRec(r))return;
     const it=itemOf(r.key);if(!it)return;
@@ -1696,7 +1696,7 @@ async function saveRasg(map){
   for(const id of Array.from(D.rasgCh.keys()))if(!ids.has(id))await store.del(col,id);
 }
 function recAsgSheet(){
-  const rows=buildReport(true),list=[];
+  const rows=repRows(true),list=[];
   rows.forEach(r=>{
     if(!needRec(r))return;
     const it=itemOf(r.key);if(!it||isDepot(it.w))return;
